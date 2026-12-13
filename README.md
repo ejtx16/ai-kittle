@@ -1,4 +1,4 @@
-# ai-kittle
+<h1 align="center"><img src="docs/images/banner.svg" alt="ai-kittle" width="720"></h1>
 
 A plugin for AI coding assistants (Claude Code and GitHub Copilot) that carries three skills:
 

@@ -23,7 +23,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const BRAND_FILE = path.join(ROOT, 'brand.json');
 const FIELDS = ['name', 'owner', 'repo', 'copyright', 'overview'];
-const TEXT_EXT = new Set(['.json', '.md', '.tpl', '.js', '.txt', '.yml', '.yaml', '']);
+const TEXT_EXT = new Set(['.json', '.md', '.tpl', '.js', '.txt', '.yml', '.yaml', '.svg', '']);
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 // Third-party content and the files this script owns are never rewritten.
 const SKIP_PATHS = ['skills/agent-scaffold/assets/starters/frontend-design/', 'scripts/rebrand.js', 'brand.json'];
