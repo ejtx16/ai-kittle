@@ -56,7 +56,7 @@ Then type `claude` or `copilot` and follow the sign-in steps on screen. Type `/e
 
 ```bash
 cd path/to/your-project
-claude plugin install ai-kittle --marketplace ejtx16/claude-code-copilot-cli-agentic-coding-skill --scope project
+claude plugin install ai-kittle --marketplace ejtx16/ai-kittle --scope project
 ```
 
 - The plugin is switched on in this project only. Other folders on your computer are not affected.
@@ -66,7 +66,7 @@ claude plugin install ai-kittle --marketplace ejtx16/claude-code-copilot-cli-age
 **For Copilot CLI**, two commands, one after the other:
 
 ```bash
-copilot plugin marketplace add ejtx16/claude-code-copilot-cli-agentic-coding-skill
+copilot plugin marketplace add ejtx16/ai-kittle
 copilot plugin install ai-kittle@ai-kittle
 ```
 
