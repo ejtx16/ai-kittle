@@ -1,11 +1,12 @@
 # ai-kittle
 
-A plugin for AI coding assistants (Claude Code and GitHub Copilot) that carries two skills:
+A plugin for AI coding assistants (Claude Code and GitHub Copilot) that carries three skills:
 
 | Skill | What it does |
 | --- | --- |
 | `agent-scaffold` | Point it at any repo and it sets up everything the AI needs to work there safely: project docs for the AI to read, a safety guard, and a couple of helpers. Frontend and backend guides copy your existing code structure; a brand-new project gets starter guides instead (`frontend-design` from Anthropic, `backend-design` for general best practices) |
 | `code-quality` | Runs the repo's own lint, format, typecheck, test and build commands, reviews the changes against a checklist, fixes what is safe to fix and reports the rest. Works in any repo with no setup |
+| `agent-tools` | Installs and checks three helpers for the AI, with plain-English explanations: Playwright CLI (lets it use a real browser), Context7 CLI (lets it read current library docs) and Caveman (makes its answers short) |
 
 **Why it exists:** to teach the basics (`CLAUDE.md`, `AGENTS.md`, rules, hooks, sub-agents, skills, plugins) with small working examples, and to give any team a starter template to make its own. [Read the goal](docs/goal.md).
 
@@ -118,7 +119,7 @@ copilot plugin update ai-kittle
 
 ## Use
 
-More ways to start each skill, with all options: [agent-scaffold](skills/agent-scaffold/README.md) and [code-quality](skills/code-quality/README.md).
+More ways to start each skill, with all options: [agent-scaffold](skills/agent-scaffold/README.md), [code-quality](skills/code-quality/README.md) and [agent-tools](skills/agent-tools/README.md).
 
 | You want to | In Claude Code type | In Copilot CLI just ask |
 | --- | --- | --- |
@@ -126,6 +127,7 @@ More ways to start each skill, with all options: [agent-scaffold](skills/agent-s
 | Set it up for real | `/ai-kittle:agent-scaffold both` | "Scaffold the agent config for this repo." |
 | Set it up in a few seconds (draft notes) | `/ai-kittle:agent-scaffold both --fast` | "Scaffold the agent config for this repo, fast mode." |
 | Check your code before a commit | `/ai-kittle:code-quality` | "Run a code quality check on my changes." |
+| Install the browser, docs and short-answer helpers | `/ai-kittle:agent-tools all` | "Set up Playwright CLI, Context7 and Caveman." |
 
 `--fast` sets up the safety guard and writes draft notes without reading your code. Run it again without `--fast` later and the AI completes the notes. A brand-new project uses this mode automatically.
 
