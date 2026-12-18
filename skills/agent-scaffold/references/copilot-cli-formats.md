@@ -7,9 +7,27 @@
 | Root instructions | `AGENTS.md`, `CLAUDE.md` (also `.claude/CLAUDE.md`), `.github/copilot-instructions.md`, `GEMINI.md` | Combined; duplicates removed; no precedence order, so avoid conflicts |
 | Includes | `@relative/path` inside `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md` | Not inside `*.instructions.md` or `GEMINI.md` |
 | Path-scoped instructions | `.github/instructions/**/*.instructions.md` | Frontmatter `applyTo: "glob,glob"`; also user-level `~/.copilot/instructions/` |
-| Skills | `.github/skills/`, `.claude/skills/`, `.agents/skills/` | Same `SKILL.md` format as Claude; one copy in `.claude/skills` serves both |
+| Skills | `.github/skills/`, `.agents/skills/`, `.claude/skills/` (searched in that order, current folder up to the repo root) | Same `SKILL.md` format as Claude. On a name clash the first found wins, so `.github/skills` shadows `.claude/skills`. The scaffold writes the source to `.claude/skills` and a generated copy to `.github/skills` (`scaffold.js mirror`) |
 | Custom agents | `.github/agents/<name>.agent.md` (also user-level `~/.copilot/agents/`) | `.claude/agents/` is read by the plugin loader too, but keep a Copilot-native file |
 | Hooks | `.github/hooks/*.json`; inline in `.github/copilot/settings.json`; user-level `~/.copilot/hooks/` | Repo hooks are version-controlled |
+
+## Skill file (Agent Skills standard)
+
+Sources: agentskills.io/specification, docs.github.com (about agent skills, cloud agent create-skills), code.visualstudio.com (agent skills reference). Checked by `scaffold.js validate`.
+
+```markdown
+---
+name: code-quality
+description: What the skill does and when to use it.
+---
+Instructions. Reference bundled files by path relative to SKILL.md, with `/` separators.
+```
+
+- Layout: `.github/skills/<name>/SKILL.md` (file name exactly `SKILL.md`); optional `scripts/`, `references/`, `assets/` beside it. Copilot finds every file in the folder.
+- `name` (required): lowercase letters, digits and hyphens; no leading, trailing or double hyphen; at most 64 characters; must match the folder name. VS Code skips a skill with an invalid name without a warning.
+- `description` (required): 1-1024 characters; say what it does and when to use it, since the agent picks skills by it.
+- Optional keys: `license`, `compatibility` (at most 500 characters), `metadata` (string map), `allowed-tools`, `argument-hint`, `user-invocable` (default true), `disable-model-invocation` (default false), `context` (`fork`, experimental). Claude-only keys (`model`, `effort`, `hooks`, `paths`, ...) are dropped from the Copilot copy.
+- Body: free Markdown; keep it under 500 lines and put long material in reference files one level deep.
 
 ## Hooks config
 

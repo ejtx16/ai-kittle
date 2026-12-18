@@ -6,9 +6,10 @@
  *   node scaffold.js detect  <repo> [--tools both|claude|copilot] [--force]
  *   node scaffold.js hooks   <repo> [--tools ...] [--force] [--dry-run]
  *   node scaffold.js agents  <repo> [--tools ...] [--force] [--dry-run]
- *   node scaffold.js mirror  <repo> [--force] [--dry-run]
+ *   node scaffold.js mirror  <repo> [--force] [--dry-run]   (.claude/rules -> .github/instructions, .claude/skills -> .github/skills)
  *   node scaffold.js fill    <template> <repo> [--vars KEY=value ...]
  *   node scaffold.js report  <repo>
+ *   node scaffold.js validate <repo>   (check every SKILL.md under .github/skills against the Agent Skills spec; exit 1 on a problem)
  *   node scaffold.js quality <repo>
  *   node scaffold.js init    <repo> [--tools ...] [--layers ...]   (fast path, no analysis)
  *   node scaffold.js starters <repo> [--layers frontend,backend]
@@ -458,14 +459,42 @@ function skillModes(layers) {
   };
 }
 
+// Skills the scaffold writes into .claude/skills for this folder, by layer mode. Only these are mirrored to .github/skills:
+// a skill another tool installed (for example playwright-cli) stays where that tool put it, so its updates are not shadowed.
+function scaffoldSkills(modes) {
+  const names = [];
+  for (const layer of ['frontend', 'backend']) {
+    if (modes[layer] === 'mirror') names.push(layer + '-skills');
+    if (modes[layer] === 'starter' && STARTERS[layer]) names.push(STARTERS[layer]);
+  }
+  names.push('code-quality');
+  return names;
+}
+const ALL_SCAFFOLD_SKILLS = ['code-quality', 'frontend-skills', 'backend-skills'].concat(Object.keys(STARTERS).map((k) => STARTERS[k]));
+
+// Marker the mirror step puts in every Copilot copy, so a re-run refreshes its own copies and never a hand-written file.
+const MIRROR_MARK = '<!-- Generated from .claude/';
+function isOwnMirror(abs) {
+  try {
+    return fs.readFileSync(abs, 'utf8').includes(MIRROR_MARK);
+  } catch (e) {
+    return false;
+  }
+}
+
 function targetSpecs(root, tools, modes, force) {
   const wantClaude = tools === 'both' || tools === 'claude';
   const wantCopilot = tools === 'both' || tools === 'copilot';
   const specs = [];
-  const add = (p, owner, when) => {
+  const add = (p, owner, when, mirrorOf) => {
     if (when === false) return;
     const abs = path.join(root, p);
     const ex = exists(abs);
+    // A Copilot copy made by `mirror` is rewritten by `mirror`, never by hand.
+    if (mirrorOf) {
+      specs.push({ path: p, owner, exists: ex, mirrorOf, writeTo: ex && !force && !isOwnMirror(abs) ? rel(root, generatedName(abs)) : p });
+      return;
+    }
     // A file that still carries scaffold comments is an unfinished draft from a fast run: complete it in place.
     const draft = ex && /\.md$/i.test(p) && fs.readFileSync(abs, 'utf8').includes('<!-- agent-scaffold:');
     const spec = { path: p, owner, exists: ex, writeTo: ex && !force && !draft ? rel(root, generatedName(abs)) : p };
@@ -478,19 +507,16 @@ function targetSpecs(root, tools, modes, force) {
   add('.claude/rules/tech-stack.md', 'shared');
   add('.claude/rules/design-notes.md', 'shared');
   add('.claude/rules/requirements.md', 'shared');
-  add('.github/instructions/tech-stack.instructions.md', 'copilot', wantCopilot);
-  add('.github/instructions/design-notes.instructions.md', 'copilot', wantCopilot);
-  add('.github/instructions/requirements.instructions.md', 'copilot', wantCopilot);
+  for (const r of ['tech-stack', 'design-notes', 'requirements']) add('.github/instructions/' + r + '.instructions.md', 'copilot', wantCopilot, '.claude/rules/' + r + '.md');
   add('.claude/hooks/guard.js', 'shared');
   add('.claude/hooks/prompt-guard.js', 'shared');
   add('.claude/hooks/activity-logger.js', 'shared');
   add('.claude/settings.json', 'claude', wantClaude);
   add('.github/hooks/agent-guard.json', 'copilot', wantCopilot);
-  for (const layer of ['frontend', 'backend']) {
-    if (modes[layer] === 'mirror') add('.claude/skills/' + layer + '-skills/SKILL.md', 'shared');
-    if (modes[layer] === 'starter' && STARTERS[layer]) add('.claude/skills/' + STARTERS[layer] + '/SKILL.md', 'shared');
+  for (const name of scaffoldSkills(modes)) {
+    add('.claude/skills/' + name + '/SKILL.md', wantClaude ? 'shared' : 'copilot');
+    add('.github/skills/' + name + '/SKILL.md', 'copilot', wantCopilot, '.claude/skills/' + name + '/SKILL.md');
   }
-  add('.claude/skills/code-quality/SKILL.md', 'shared');
   add('.claude/agents/git-reconciler.md', 'claude', wantClaude);
   add('.github/agents/git-reconciler.agent.md', 'copilot', wantCopilot);
   return specs;
@@ -625,12 +651,13 @@ function fillVars(text, vars) {
 function mechanicalVars(d, overrides) {
   const skillsList = [];
   const m = d.skillModes;
-  if (m.frontend === 'mirror') skillsList.push('- `.claude/skills/frontend-skills/SKILL.md` - how to add components, pages, services, forms in this repo.');
-  if (m.backend === 'mirror') skillsList.push('- `.claude/skills/backend-skills/SKILL.md` - how to add models, services, controllers, routes in this repo.');
+  if (m.frontend === 'mirror') skillsList.push('- `frontend-skills` - how to add components, pages, services, forms in this repo.');
+  if (m.backend === 'mirror') skillsList.push('- `backend-skills` - how to add models, services, controllers, routes in this repo.');
   for (const layer of ['frontend', 'backend']) {
-    if (m[layer] === 'starter' && STARTERS[layer]) skillsList.push('- `.claude/skills/' + STARTERS[layer] + '/SKILL.md` - starter ' + layer + ' guidance for a new codebase; re-run the scaffold once there is code to get a skill mirrored from it.');
+    if (m[layer] === 'starter' && STARTERS[layer]) skillsList.push('- `' + STARTERS[layer] + '` - starter ' + layer + ' guidance for a new codebase; re-run the scaffold once there is code to get a skill mirrored from it.');
   }
-  skillsList.push('- `.claude/skills/code-quality/SKILL.md` - quality gates (lint, format, typecheck, test, build), review checklist and refactor rules for this repo.');
+  skillsList.push('- `code-quality` - quality gates (lint, format, typecheck, test, build), review checklist and refactor rules for this repo.');
+  skillsList.push('', 'Source: `.claude/skills/<name>/SKILL.md` (Claude Code). Copilot copy: `.github/skills/<name>/SKILL.md`, generated by the mirror step; edit the source, then re-run it.');
   const pm = d.packageManager || 'npm';
   const scripts = d.packages[0] ? Object.entries(d.packages[0].scripts).map((kv) => pm + ' run ' + kv[0] + '    # ' + kv[1]).join('\n') : '';
   // Gates grouped by package; the directory heading only appears when more than one package has gates.
@@ -678,9 +705,14 @@ function agents(root, args) {
   return results;
 }
 
-// Mirror .claude/rules/*.md into .github/instructions/*.instructions.md with applyTo.
+// Mirror .claude/rules/*.md into .github/instructions/*.instructions.md with applyTo,
+// and the scaffold's skills in .claude/skills/ into .github/skills/ so Copilot has its own native copy.
 function mirror(root, args) {
   const d = detect(root, args);
+  return mirrorRules(root, args, d).concat(mirrorSkills(root, args));
+}
+
+function mirrorRules(root, args, d) {
   const rulesDir = path.join(root, '.claude', 'rules');
   const results = [];
   if (!exists(rulesDir)) return [{ target: '.claude/rules', action: 'missing', wroteTo: '' }];
@@ -696,15 +728,108 @@ function mirror(root, args) {
     if (!/\.md$/i.test(f) || /\.generated\.md$/i.test(f)) continue;
     const body = fs.readFileSync(path.join(rulesDir, f), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
     const name = f.replace(/\.md$/i, '');
-    const content = '---\napplyTo: "' + applyToFor(name) + '"\n---\n<!-- Generated from .claude/rules/' + f + ' by agent-scaffold. Edit the source, then re-run: scaffold.js mirror -->\n\n' + body;
+    const content = '---\napplyTo: "' + applyToFor(name) + '"\n---\n' + MIRROR_MARK + 'rules/' + f + ' by agent-scaffold. Edit the source, then re-run: scaffold.js mirror -->\n\n' + body;
     const target = '.github/instructions/' + name + '.instructions.md';
-    let own = false;
-    try {
-      own = fs.readFileSync(path.join(root, target), 'utf8').includes('<!-- Generated from .claude/rules/');
-    } catch (e) {
-      // Not there yet.
-    }
+    const own = isOwnMirror(path.join(root, target));
     writeTarget(root, target, content, own ? Object.assign({}, args, { force: true }) : args, results);
+  }
+  return results;
+}
+
+// Frontmatter keys Copilot understands (Agent Skills spec at agentskills.io, plus the VS Code / Copilot CLI extras).
+// A Claude-only key (model, effort, hooks, paths, ...) is dropped from the Copilot copy.
+const COPILOT_SKILL_KEYS = ['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools', 'argument-hint', 'user-invocable', 'disable-model-invocation', 'context'];
+
+// Split SKILL.md into its frontmatter key blocks (a key line plus its indented continuation lines) and the body.
+function splitSkill(text) {
+  const t = text.replace(/\r\n/g, '\n');
+  const m = t.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (!m) return { blocks: [], body: t, hasFrontmatter: false };
+  const blocks = [];
+  for (const line of m[1].split('\n')) {
+    const k = line.match(/^([A-Za-z0-9_-]+):/);
+    if (k || !blocks.length) blocks.push({ key: k ? k[1] : '', lines: [line] });
+    else blocks[blocks.length - 1].lines.push(line);
+  }
+  return { blocks, body: t.slice(m[0].length), hasFrontmatter: true };
+}
+
+// The value of a single-line or folded/quoted frontmatter key, as plain text.
+function fmValue(block) {
+  const first = block.lines[0].replace(/^[^:]*:\s*/, '');
+  const rest = block.lines.slice(1).map((l) => l.trim()).filter(Boolean);
+  const v = (/^[>|][-+]?$/.test(first) ? rest : [first].concat(rest)).join(' ').trim();
+  return v.replace(/^(['"])([\s\S]*)\1$/, '$2');
+}
+
+// Check a SKILL.md against the Agent Skills spec as Copilot applies it. Returns a list of problems (empty = valid).
+function validateSkill(text, dirName) {
+  const problems = [];
+  const sk = splitSkill(text);
+  if (!sk.hasFrontmatter) return ['no YAML frontmatter on line 1'];
+  const get = (k) => sk.blocks.find((b) => b.key === k);
+  const name = get('name') ? fmValue(get('name')) : '';
+  const desc = get('description') ? fmValue(get('description')) : '';
+  if (!name) problems.push('name is missing');
+  else {
+    if (name.length > 64) problems.push('name is longer than 64 characters');
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) problems.push('name "' + name + '" must be lowercase letters, digits and single hyphens, not starting or ending with a hyphen');
+    if (dirName && name !== dirName) problems.push('name "' + name + '" does not match its folder "' + dirName + '"');
+  }
+  if (!desc) problems.push('description is missing');
+  else if (desc.length > 1024) problems.push('description is ' + desc.length + ' characters (max 1024)');
+  const compat = get('compatibility');
+  if (compat && fmValue(compat).length > 500) problems.push('compatibility is longer than 500 characters');
+  const unknown = sk.blocks.map((b) => b.key).filter((k) => k && !COPILOT_SKILL_KEYS.includes(k));
+  if (unknown.length) problems.push('frontmatter keys Copilot does not read: ' + unknown.join(', '));
+  return problems;
+}
+
+// Claude Code paths in a skill body and the Copilot file that holds the same content.
+function copilotPaths(body, root) {
+  return body
+    .replace(/\.claude\/rules\/([A-Za-z0-9_.-]+?)\.md\b/g, (m, n) => (exists(path.join(root, '.claude', 'rules', n + '.md')) ? '.github/instructions/' + n + '.instructions.md' : m))
+    .replace(/\.claude\/skills\/([a-z0-9-]+)\//g, (m, n) => (ALL_SCAFFOLD_SKILLS.includes(n) ? '.github/skills/' + n + '/' : m))
+    .replace(/\.claude\/agents\/([A-Za-z0-9_-]+)\.md\b/g, (m, n) => (exists(path.join(root, '.github', 'agents', n + '.agent.md')) ? '.github/agents/' + n + '.agent.md' : m));
+}
+
+// The Copilot form of a SKILL.md: LF line endings, frontmatter on line 1 holding only keys Copilot reads,
+// the provenance marker as the first body line, and repo paths pointing at the .github/ copies.
+function copilotSkill(text, name, root) {
+  const sk = splitSkill(text);
+  const mark = MIRROR_MARK + 'skills/' + name + '/SKILL.md by agent-scaffold. Edit the source, then re-run: scaffold.js mirror -->\n';
+  const body = copilotPaths(sk.body, root);
+  if (!sk.hasFrontmatter) return mark + body;
+  const kept = sk.blocks.filter((b) => !b.key || COPILOT_SKILL_KEYS.includes(b.key));
+  return '---\n' + kept.map((b) => b.lines.join('\n')).join('\n') + '\n---\n' + mark + body;
+}
+
+// Every file of each scaffold skill, sub-folders included, into .github/skills/<name>/. SKILL.md is converted to the
+// Copilot form (copilotSkill); other files are copied as they are. Each result carries `problems` when the copy breaks the spec.
+function mirrorSkills(root, args) {
+  const skillsDir = path.join(root, '.claude', 'skills');
+  const results = [];
+  if (!exists(skillsDir)) return [{ target: '.claude/skills', action: 'missing', wroteTo: '' }];
+  for (const name of ALL_SCAFFOLD_SKILLS) {
+    const src = path.join(skillsDir, name);
+    if (!exists(path.join(src, 'SKILL.md'))) continue;
+    const destDir = '.github/skills/' + name;
+    const destSkill = path.join(root, destDir, 'SKILL.md');
+    // Ours when it is missing or carries the marker; a hand-written .github skill of the same name is never overwritten.
+    const own = !exists(destSkill) || isOwnMirror(destSkill);
+    const files = walk(src, { maxDepth: 4, limit: 200, includeDot: true })
+      .map((f) => rel(src, f))
+      .filter((f) => !/\.generated\.[a-z]+$/i.test(f))
+      .sort();
+    for (const f of files) {
+      let content = fs.readFileSync(path.join(src, f), 'utf8');
+      if (f === 'SKILL.md') content = copilotSkill(content, name, root);
+      writeTarget(root, destDir + '/' + f, content, own ? Object.assign({}, args, { force: true }) : args, results);
+      if (f === 'SKILL.md') {
+        const problems = validateSkill(content, name);
+        if (problems.length) results[results.length - 1].problems = problems;
+      }
+    }
   }
   return results;
 }
@@ -795,10 +920,24 @@ function main() {
       process.stdout.write(JSON.stringify(init(resolveRoot(args._[1]), args), null, 2) + '\n');
     } else if (cmd === 'starters') {
       process.stdout.write(JSON.stringify(starters(resolveRoot(args._[1]), args), null, 2) + '\n');
+    } else if (cmd === 'validate') {
+      // Every Copilot skill of the repo (.github/skills/<name>/SKILL.md). .claude/skills may hold Claude-only keys, so it is not checked.
+      const root = resolveRoot(args._[1]);
+      const out = [];
+      for (const dir of ['.github/skills']) {
+        const base = path.join(root, dir);
+        if (!exists(base)) continue;
+        for (const n of fs.readdirSync(base).sort()) {
+          const f = path.join(base, n, 'SKILL.md');
+          if (exists(f)) out.push({ skill: dir + '/' + n + '/SKILL.md', problems: validateSkill(fs.readFileSync(f, 'utf8'), n) });
+        }
+      }
+      process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+      if (out.some((x) => x.problems.length)) process.exit(1);
     } else if (cmd === 'quality') {
       process.stdout.write(JSON.stringify(quality(resolveRoot(args._[1])), null, 2) + '\n');
     } else {
-      process.stderr.write('usage: scaffold.js <detect|init|hooks|agents|mirror|fill|report|quality|starters> ... (see file header)\n');
+      process.stderr.write('usage: scaffold.js <detect|init|hooks|agents|mirror|validate|fill|report|quality|starters> ... (see file header)\n');
       process.exit(1);
     }
   } catch (e) {
@@ -807,4 +946,5 @@ function main() {
   }
 }
 
-main();
+if (require.main === module) main();
+module.exports = { validateSkill, copilotSkill, splitSkill };

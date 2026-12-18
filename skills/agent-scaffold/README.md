@@ -10,6 +10,7 @@
   - It checks what the folder is for (frontend, backend or both) from its dependencies, files and folder names, and adds only the guides that fit. If it cannot tell, it asks you.
   - **Project already has code:** the guides copy how *your* code is organised, so the AI follows your existing structure.
   - **Brand-new project:** it adds two ready-made starter guides instead: `frontend-design` (from Anthropic) and `backend-design` (general best practices). Run the scaffold again once you have code and it switches to guides based on your own code.
+  - **Both tools get the same skills.** Claude Code reads them from `.claude/skills/`; Copilot gets its own copy in `.github/skills/`. Edit the `.claude/skills/` one, then ask the AI to "re-run the agent-scaffold mirror step" to refresh the Copilot copy.
 
 It never deletes or replaces your files. If a file it wants to create already exists, it saves the new one next to it as `name.generated.ext`, so you can compare them.
 

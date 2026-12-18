@@ -24,10 +24,11 @@ If the user asks how to keep the agent away from secrets, force-push or deletes,
 node "$S/scaffold.js" detect . --tools both
 ```
 
-The JSON gives `projectName`, `kind` (frontend | backend | fullstack | unknown), `skillModes` (per layer: `mirror`, `starter` or null), `layerSignals` (why each layer was detected: dependencies, manifests, source files, folder names), `packages[]`, `repoAllowlist`, `registryHost`, `defaultBranch`, `testCommand`, `quality` (`gates[]`, `tools[]`, `ci[]`), `envVarNames`, `docs[]`, `layers` (sample files per layer) and `targets[]` (`path`, `exists`, `writeTo`). Always write a file to its `writeTo` path; it already applies the no-overwrite rule.
+The JSON gives `projectName`, `kind` (frontend | backend | fullstack | unknown), `skillModes` (per layer: `mirror`, `starter` or null), `layerSignals` (why each layer was detected: dependencies, manifests, source files, folder names), `packages[]`, `repoAllowlist`, `registryHost`, `defaultBranch`, `testCommand`, `quality` (`gates[]`, `tools[]`, `ci[]`), `envVarNames`, `docs[]`, `layers` (sample files per layer) and `targets[]` (`path`, `exists`, `writeTo`). Always write a file to its `writeTo` path; it already applies the no-overwrite rule. A target with `mirrorOf` is a Copilot copy (`.github/instructions/`, `.github/skills/`): never write it by hand, the `mirror` step generates it from the `mirrorOf` source.
 
 - `--dry-run`: print the `targets` table (path, exists, writeTo) and stop.
 - Layer skills follow the folder: frontend, backend or both, as `skillModes` says. Everything else (hooks, sub-agent, `AGENTS.md`, `CLAUDE.md`, rules, instructions) is the same for every folder.
+- Copilot gets the same skills as Claude Code: every skill in `.claude/skills/<name>/` has a copy in `.github/skills/<name>/` when Copilot is a target (also for `copilot` alone).
 - `skillModes.ask` is true (no frontend or backend signal found): ask once which layers the project has (frontend, backend, both, none). Otherwise do not ask; if the user names the layers themselves, their word wins over detection.
 
 ## Fast path
@@ -38,7 +39,7 @@ Use it when the user passed `--fast`, or when `skillModes.newProject` is true (n
 node "$S/scaffold.js" init . --tools both
 ```
 
-It installs the hooks and sub-agent, copies the starters (add `--layers` when the user picked one) and writes every content file as a filled draft. Drafts keep their `<!-- agent-scaffold: ... -->` comments. In the report, say the rule files and skills are drafts and that running the scaffold again without `--fast` completes them.
+It installs the hooks and sub-agent, copies the starters (add `--layers` when the user picked one), writes every content file as a filled draft and, for a Copilot target, mirrors rules and skills into `.github/`. Drafts keep their `<!-- agent-scaffold: ... -->` comments. In the report, say the rule files and skills are drafts and that running the scaffold again without `--fast` completes them.
 
 A target marked `draft: true` in `targets` is one of those drafts: complete it in place at its `writeTo` path.
 
@@ -63,13 +64,7 @@ For each of `tech-stack.md.tpl`, `design-notes.md.tpl`, `requirements.md.tpl`:
 node "$S/scaffold.js" fill tech-stack.md.tpl .
 ```
 
-The output has the mechanical placeholders filled. Complete the rest from your analysis, delete every HTML comment, keep the caps stated in the template, and write to the `writeTo` path for `.claude/rules/<name>.md`.
-
-Then, if Copilot is a target, generate `.github/instructions/*.instructions.md` from every rule file:
-
-```bash
-node "$S/scaffold.js" mirror .
-```
+The output has the mechanical placeholders filled. Complete the rest from your analysis, delete every HTML comment, keep the caps stated in the template, and write to the `writeTo` path for `.claude/rules/<name>.md`. The Copilot copies are made in Step 5, after the skills.
 
 ## Step 5 - Skills
 
@@ -90,7 +85,17 @@ Layer skills follow `skillModes`:
 node "$S/scaffold.js" starters .
 ```
 
-Keep each skill you write under 200 lines, at the `writeTo` path for `.claude/skills/<name>/SKILL.md`. Copilot reads `.claude/skills`, so there is no second copy.
+Keep each skill you write under 200 lines, at the `writeTo` path for `.claude/skills/<name>/SKILL.md`.
+
+Write every skill to the Agent Skills standard so Copilot loads it: YAML frontmatter on line 1 with `name` (lowercase letters, digits, single hyphens, at most 64 characters, the same as its folder) and `description` (what it does and when to use it, at most 1024 characters), and no Claude-only keys. Copilot and VS Code skip a skill with a bad name without a warning.
+
+Then, if Copilot is a target (`copilot` or `both`), generate the Copilot copies: `.github/instructions/*.instructions.md` from every rule file and `.github/skills/<name>/` from every skill above. Each copy is in the Copilot form: LF line endings, only frontmatter keys Copilot reads, and paths to `.claude/rules/`, `.claude/skills/` and `.claude/agents/` rewritten to their `.github/` copies. A result with `problems` breaks the spec: fix the `.claude/skills` source and run it again.
+
+```bash
+node "$S/scaffold.js" mirror .
+```
+
+Run it last, after every rule and skill is complete; run it again whenever one of them changes. Copilot searches `.github/skills/` before `.claude/skills/`, so a stale copy would win. A `.github/skills/<name>/` the user wrote by hand (no `Generated from` marker) is never overwritten: the copy goes to `.generated` siblings.
 
 ## Step 6 - Root files
 
@@ -110,7 +115,7 @@ node "$S/verify.js" .
 node "$S/scaffold.js" report .
 ```
 
-`verify.js` tests the installed guard and the hook wiring and lists pending `.generated` files. Fix any failure before reporting. Your final message must contain all four parts below; a short summary does not replace them, and every file is named by its path:
+`verify.js` tests the installed guard and the hook wiring, checks that every skill has its `.github/skills/` copy when Copilot is a target and that every `.github/skills/*/SKILL.md` meets the Agent Skills spec (`scaffold.js validate .` runs that check alone), and lists pending `.generated` files. Fix any failure before reporting. Your final message must contain all four parts below; a short summary does not replace them, and every file is named by its path:
 
 1. Every file in a table: path, action (written / generated / merged / unchanged), owner (claude / copilot / shared).
 2. Pending merges: each `.generated` file and what to take from it (for `AGENTS.md` and `CLAUDE.md`: keep their content, add the rule imports, hooks, skills and sub-agents sections).

@@ -4,7 +4,7 @@
  * Fixture-driven checks for the guard hooks and generated files.
  *
  *   node verify.js --self      test the bundled hook scripts, templates and plugin manifests
- *   node verify.js <repo>      test an installed repo (.claude/hooks, settings, copilot hooks, targets)
+ *   node verify.js <repo>      test an installed repo (.claude/hooks, settings, copilot hooks, .github/skills copies, targets)
  *
  * Exit 1 when any check fails.
  */
@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { validateSkill } = require('./scaffold.js');
 
 const SKILL_DIR = path.resolve(__dirname, '..');
 const ASSETS_HOOKS = path.join(SKILL_DIR, 'assets', 'hooks');
@@ -174,6 +175,109 @@ function testTemplates() {
   return { rows, fails };
 }
 
+// Copilot must get the same skills as Claude Code: a copilot-only and a both fast run each leave a .github/skills copy
+// of every scaffold skill, frontmatter on line 1, and a second mirror run changes nothing.
+function testSkillParity() {
+  const rows = [];
+  let fails = 0;
+  const check = (ok, label) => {
+    if (!ok) fails++;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + label);
+  };
+  const scaffold = path.join(__dirname, 'scaffold.js');
+  for (const tools of ['copilot', 'both']) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-scaffold-skills-'));
+    try {
+      fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 'parity', scripts: { test: 'node -e 0' }, dependencies: { react: '18', express: '4' } }));
+      fs.mkdirSync(path.join(tmp, 'src', 'components'), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'src', 'controllers'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'src', 'components', 'A.tsx'), 'export const A = () => null;\n');
+      fs.writeFileSync(path.join(tmp, 'src', 'controllers', 'a.js'), 'module.exports = {};\n');
+      const r = spawnSync(process.execPath, [scaffold, 'init', tmp, '--tools', tools], { encoding: 'utf8', timeout: 30000 });
+      check(r.status === 0, 'scaffold init --tools ' + tools + ' exits 0');
+      const claudeSkills = path.join(tmp, '.claude', 'skills');
+      const names = fs.existsSync(claudeSkills) ? fs.readdirSync(claudeSkills).sort() : [];
+      check(names.length >= 3, '--tools ' + tools + ': skills written (' + names.join(', ') + ')');
+      const missing = names.filter((n) => !fs.existsSync(path.join(tmp, '.github', 'skills', n, 'SKILL.md')));
+      check(missing.length === 0, '--tools ' + tools + ': every skill has a .github/skills copy' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''));
+      const bad = names.filter((n) => {
+        try {
+          return !/^---\r?\nname: /.test(fs.readFileSync(path.join(tmp, '.github', 'skills', n, 'SKILL.md'), 'utf8'));
+        } catch (e) {
+          return true;
+        }
+      });
+      check(bad.length === 0, '--tools ' + tools + ': .github/skills copies keep frontmatter on line 1' + (bad.length ? ' (bad: ' + bad.join(', ') + ')' : ''));
+      const invalid = [];
+      const claudePaths = [];
+      for (const n of names) {
+        let text = '';
+        try {
+          text = fs.readFileSync(path.join(tmp, '.github', 'skills', n, 'SKILL.md'), 'utf8');
+        } catch (e) {
+          continue;
+        }
+        const pr = validateSkill(text, n);
+        if (pr.length) invalid.push(n + ': ' + pr.join('; '));
+        // The provenance marker names its .claude source on purpose; every other line must point at .github/.
+        const rest = text.split('\n').filter((l) => !l.startsWith('<!-- Generated from .claude/')).join('\n');
+        if (/\r\n/.test(text) || /\.claude\/(rules|skills|agents)\//.test(rest)) claudePaths.push(n);
+      }
+      check(invalid.length === 0, '--tools ' + tools + ': .github/skills copies meet the Agent Skills spec' + (invalid.length ? ' (' + invalid.join(' | ') + ')' : ''));
+      check(claudePaths.length === 0, '--tools ' + tools + ': .github/skills copies use LF and point at .github/ files, not .claude/' + (claudePaths.length ? ' (' + claudePaths.join(', ') + ')' : ''));
+      const again = spawnSync(process.execPath, [scaffold, 'mirror', tmp], { encoding: 'utf8', timeout: 30000 });
+      let res = [];
+      try {
+        res = JSON.parse(again.stdout);
+      } catch (e) {
+        res = [{ action: 'unparsable' }];
+      }
+      const changed = res.filter((x) => x.action !== 'unchanged');
+      check(again.status === 0 && changed.length === 0, '--tools ' + tools + ': second mirror run is a no-op' + (changed.length ? ' (' + changed.map((x) => x.target + ':' + x.action).join(', ') + ')' : ''));
+    } finally {
+      try {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      } catch (e) {
+        // Temp cleanup is best effort.
+      }
+    }
+  }
+  return { rows, fails };
+}
+
+// Every skill this plugin ships or writes must meet the Agent Skills spec that Copilot applies:
+// the plugin's own skills, the starters, and each skill template once filled.
+function testSkillSpec() {
+  const rows = [];
+  let fails = 0;
+  const check = (problems, label) => {
+    if (problems.length) fails++;
+    rows.push((problems.length ? 'FAIL' : 'PASS') + '  skill spec: ' + label + (problems.length ? ' (' + problems.join('; ') + ')' : ''));
+  };
+  const pluginSkills = path.resolve(SKILL_DIR, '..');
+  for (const n of fs.readdirSync(pluginSkills).sort()) {
+    const f = path.join(pluginSkills, n, 'SKILL.md');
+    if (fs.existsSync(f)) check(validateSkill(fs.readFileSync(f, 'utf8'), n), 'skills/' + n);
+  }
+  const starters = path.join(SKILL_DIR, 'assets', 'starters');
+  for (const n of fs.readdirSync(starters).sort()) {
+    const f = path.join(starters, n, 'SKILL.md');
+    if (fs.existsSync(f)) check(validateSkill(fs.readFileSync(f, 'utf8'), n), 'starter ' + n);
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-scaffold-spec-'));
+  for (const t of ['code-quality', 'frontend-skills', 'backend-skills']) {
+    // A long project name, to keep headroom under the 1024-character description limit.
+    const r = spawnSync(process.execPath, [path.join(__dirname, 'scaffold.js'), 'fill', t + '.SKILL.md.tpl', tmp, '--vars', 'PROJECT_NAME=' + 'x'.repeat(60)], { encoding: 'utf8', timeout: 20000 });
+    check(r.status === 0 ? validateSkill(r.stdout, t) : ['fill failed'], 'template ' + t + ' (filled, 60-char project name)');
+  }
+  try {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  } catch (e) {
+    // Temp cleanup is best effort.
+  }
+  return { rows, fails };
+}
+
 // One plugin, several manifests (Copilot Agent Plugins 1.0, Claude Code, marketplace catalogs); they must agree.
 function testManifests() {
   const root = path.resolve(SKILL_DIR, '..', '..');
@@ -223,6 +327,8 @@ function selfTest() {
     testLogger(path.join(ASSETS_HOOKS, 'activity-logger.js')),
     testJson([path.join(ASSETS_HOOKS, 'claude.settings.fragment.json'), path.join(ASSETS_HOOKS, 'copilot.hooks.json')]),
     testTemplates(),
+    testSkillSpec(),
+    testSkillParity(),
     testManifests(),
   ];
   return finish(parts);
@@ -261,6 +367,25 @@ function repoTest(repo) {
     }
     if (!ok) fails++;
     rows.push((ok ? 'PASS' : 'FAIL') + '  .github/hooks/agent-guard.json wires guard.js');
+    // Copilot target: each scaffold skill in .claude/skills needs its .github/skills copy.
+    const skillNames = ['code-quality', 'frontend-skills', 'backend-skills', 'frontend-design', 'backend-design'];
+    for (const n of skillNames) {
+      if (!fs.existsSync(path.join(root, '.claude', 'skills', n, 'SKILL.md'))) continue;
+      const ok = fs.existsSync(path.join(root, '.github', 'skills', n, 'SKILL.md'));
+      if (!ok) fails++;
+      rows.push((ok ? 'PASS' : 'FAIL') + '  Copilot copy of skill ' + n + ': .github/skills/' + n + '/SKILL.md' + (ok ? '' : ' (run: scaffold.js mirror .)'));
+    }
+    // Every Copilot skill, scaffold-made or not, must load: Copilot and VS Code skip a skill with a bad name silently.
+    const ghSkills = path.join(root, '.github', 'skills');
+    if (fs.existsSync(ghSkills)) {
+      for (const n of fs.readdirSync(ghSkills).sort()) {
+        const f = path.join(ghSkills, n, 'SKILL.md');
+        if (!fs.existsSync(f)) continue;
+        const pr = validateSkill(fs.readFileSync(f, 'utf8'), n);
+        if (pr.length) fails++;
+        rows.push((pr.length ? 'FAIL' : 'PASS') + '  .github/skills/' + n + '/SKILL.md meets the Agent Skills spec' + (pr.length ? ' (' + pr.join('; ') + ')' : ''));
+      }
+    }
   } else rows.push('SKIP  .github/hooks/agent-guard.json not present (claude-only scaffold?)');
   const parts = [{ rows, fails }];
   const guard = path.join(root, '.claude', 'hooks', 'guard.js');

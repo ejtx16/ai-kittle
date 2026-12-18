@@ -12,4 +12,4 @@ copilot --deny-tool "shell(git push --force*)" --deny-tool "shell(git push -f*)"
 ```
 
 - Path-scoped instructions: `.github/instructions/*.instructions.md` (generated from `.claude/rules/`; edit the source).
-- Skills: `.claude/skills/*` (Copilot reads them). Custom agents: `.github/agents/*.agent.md`.
+- Skills: `.github/skills/*` (generated from `.claude/skills/`; edit the source, then re-run the mirror step). Custom agents: `.github/agents/*.agent.md`.
