@@ -44,7 +44,7 @@ Instructions. Reference bundled files by path relative to SKILL.md, with `/` sep
 
 - Events: `sessionStart`, `sessionEnd`, `userPromptSubmitted`, `preToolUse`, `postToolUse`, `postToolUseFailure`, `agentStop`, `subagentStart`, `subagentStop`, `errorOccurred`, `preCompact`, `notification`, `permissionRequest`.
 - `bash` runs on macOS/Linux, `powershell` on Windows; `command` is a cross-platform fallback copied to both. Relative paths resolve from the session cwd, so start `copilot` at the repo root.
-- Input JSON (preToolUse): `{ sessionId, timestamp, cwd, toolName, toolArgs }`. `toolArgs` is opaque; the guard probes `command | cmd | path | file_path | filePath | content ...` then falls back to the serialized blob.
+- Input JSON (preToolUse): `{ sessionId, timestamp, cwd, toolName, toolArgs }`. `toolArgs` is opaque and may arrive as an object or as a JSON string; the guard parses a string, probes `command | cmd | path | file_path | filePath | content | file_text | new_str ...`, then falls back to the serialized blob. Tool names seen: `bash`, `powershell`, `view`, `create`, `edit`.
 - Output (preToolUse): `{ "permissionDecision": "allow" | "deny" | "ask", "permissionDecisionReason": "..." }`. Exit 2 = deny (fail-closed); other non-zero = fail-open; timeout = fail-open.
 - `sessionStart` output may include `{ "additionalContext": "..." }`.
 - `userPromptSubmitted` command hooks have their output dropped; per-prompt context injection is impossible from config hooks. Enforcement is still per tool call via `preToolUse`.
@@ -70,3 +70,4 @@ Copilot CLI has no repo-level allow/deny config. Command-line only: `--allow-too
 
 - github/copilot-cli#2540: plugin-shipped `hooks.json` `preToolUse` hooks may not fire. This scaffold writes hooks into the repo instead.
 - github/copilot-cli#3874: `preToolUse` deny reported flaky in some versions. The guard prints the JSON decision and exits 2 on deny to cover both paths; if it still passes, use `--deny-tool` flags.
+- Plugin skills run as `/<plugin>:<skill>` (for example `/ai-kittle:update`); `copilot help skills` lists where skills are found and in which order.

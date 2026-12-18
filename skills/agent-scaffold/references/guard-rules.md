@@ -17,6 +17,11 @@ Policy: block what destroys work or leaks secrets, flag what is risky, let every
 ## Checking it after a scaffold run
 
 - Restart the CLI in the folder that was scaffolded.
-- Claude Code: `/hooks` shows PreToolUse, UserPromptSubmit, PostToolUse; `/agents` shows git-reconciler; asking to read `.env` is denied and `rm` prompts.
+- Claude Code: `/hooks` shows PreToolUse, UserPromptSubmit, PostToolUse; `/agents` shows git-reconciler; asking to read `.env` is denied, `rm somefile` prompts, and `rm -rf node_modules` or `npm install` runs without a prompt.
 - Copilot CLI: start from that same folder, ask it to `git push --force` and confirm the hook denies. If it does not (upstream issues #2540 / #3874), use the `--deny-tool` flags listed in `.github/copilot-instructions.md`.
-- Hooks run through `node`: no exec bit or shell needed, Windows and macOS behave the same.
+- Hooks run through `node`: no exec bit or shell needed, Windows, macOS and Linux behave the same. `node` must be on PATH; `scripts/doctor.js` checks that (and Git Bash, which Claude Code needs on Windows).
+- The guard's own test set: `node <SKILL_DIR>/scripts/verify.js --self` runs about 120 allow, ask and deny cases in a temporary repository.
+
+## Updating the guard in a project
+
+The guard is copied into each project, so a plugin update does not change it by itself. After updating the plugin and restarting the tool, the update skill's refresh step (`/ai-kittle:update refresh`) replaces the hook scripts the scaffold wrote, merges the new rules into `.claude/settings.json` (removing older rules that blocked setup, keeping the user's own) and re-mirrors the Copilot copies. A hook script the user rewrote is kept; the new version is saved beside it as `.generated`.

@@ -26,7 +26,7 @@ It plays it safe: it never installs anything without asking, never uses `sudo` o
 ## Before you start
 
 1. Install the `ai-kittle` plugin (see the main README).
-2. Check Node.js: run `node -v`. Playwright needs **20 or higher**, Context7 needs **22.13 or higher**. Older? Install the **LTS** version from <https://nodejs.org>, then close and reopen the terminal.
+2. Check Node.js: run `node -v`. Playwright needs **20 or higher**, Context7 needs **22.13 or higher**. Older? Install the **LTS** version from <https://nodejs.org>, then close and reopen the terminal. The skill also checks your computer for you before it installs anything (the same check as `/ai-kittle:update doctor`).
 3. Open a terminal **inside your project folder** and start your AI tool: `claude` or `copilot`.
 
 ## How to start it
@@ -39,7 +39,7 @@ It plays it safe: it never installs anything without asking, never uses `sudo` o
 - "Make your answers shorter."
 - "Which agent tools do I have installed?"
 
-### Option 2: type the command (Claude Code only)
+### Option 2: type the command (Claude Code and Copilot CLI)
 
 ```
 /ai-kittle:agent-tools all

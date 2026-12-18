@@ -31,7 +31,7 @@ Type any of these in plain English:
 - "Make the tests pass."
 - "Why is CI failing?"
 
-### Option 2: type the command (Claude Code only)
+### Option 2: type the command (Claude Code and Copilot CLI)
 
 ```
 /ai-kittle:code-quality

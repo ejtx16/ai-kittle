@@ -14,7 +14,7 @@ This page explains which file does what, and what to do when you change somethin
 
 | File or folder | Read by | What it is |
 | --- | --- | --- |
-| `skills/<name>/SKILL.md` | Both | The skills. Written once, used by both tools |
+| `skills/<name>/SKILL.md` | Both | The skills (`agent-scaffold`, `code-quality`, `agent-tools`, `update`). Written once, used by both tools; their scripts sit beside them in `scripts/` |
 | `.claude-plugin/plugin.json` | Claude Code | The plugin's ID card (name, version, author) |
 | `.claude-plugin/marketplace.json` | Claude Code | The catalog that lists this plugin so people can install it |
 | `agents/git-reconciler.md` | Claude Code | The sub-agent |
@@ -50,6 +50,8 @@ The version is written in three places. Change all three together:
 
 Do not add a version to `.claude-plugin/marketplace.json`. `verify.js --self` fails when the three numbers disagree.
 
+The `update` skill (`/ai-kittle:update`) compares the installed version with the `version` in the root `plugin.json` on the repository's default branch. A release only reaches people once that number is raised and merged.
+
 ## Try your changes without installing
 
 ```bash
@@ -66,7 +68,7 @@ node skills/agent-scaffold/scripts/verify.js --self
 claude plugin validate .
 ```
 
-Both must pass. Then raise the version, commit and push.
+Both must pass. `verify.js --self` runs the guard's allow, ask and deny cases, the hook scripts, every template, the Agent Skills spec on every skill (and on the `.github/skills` copies a scaffold run makes), the update skill's refresh step, the computer check (`doctor.js`) and the manifests. Then raise the version, commit and push.
 
 ## Useful commands
 

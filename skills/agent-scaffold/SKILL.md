@@ -1,6 +1,6 @@
 ---
 name: agent-scaffold
-description: Scaffold the AI-agent bootstrap for a repository for Claude Code and GitHub Copilot CLI - AGENTS.md / CLAUDE.md / copilot-instructions.md, rule files, guard hooks (deny secrets and force-push, ask on deletes), frontend/backend and code-quality skills, and a git-reconciler sub-agent. Use whenever the user wants to set up, bootstrap or regenerate agent config, rules, hooks, permissions, skills or sub-agents for a project, says "scaffold agents", "set up claude or copilot for this repo", "generate CLAUDE.md or AGENTS.md", "add guard hooks", "protect .env from the agent", "how do I stop the agent reading secrets or force-pushing", "make the agent ask before deleting", "mirror rules to copilot" - even if they only mention one piece or only ask how.
+description: Scaffold the AI-agent bootstrap for a repository for Claude Code and GitHub Copilot CLI - AGENTS.md / CLAUDE.md / copilot-instructions.md, rule files, guard hooks (deny secret leaks, force push and destructive deletes, ask on single deletes, let setup and installs run), frontend/backend and code-quality skills, and a git-reconciler sub-agent. Use whenever the user wants to set up, bootstrap or regenerate agent config, rules, hooks, permissions, skills or sub-agents for a project, says "scaffold agents", "set up claude or copilot for this repo", "generate CLAUDE.md or AGENTS.md", "add guard hooks", "protect .env from the agent", "how do I stop the agent reading secrets or force-pushing", "make the agent ask before deleting", "mirror rules to copilot" - even if they only mention one piece or only ask how.
 ---
 
 # agent-scaffold
@@ -61,7 +61,7 @@ node "$S/scaffold.js" hooks  . --tools both
 node "$S/scaffold.js" agents . --tools both
 ```
 
-`hooks` installs the three guard scripts in `.claude/hooks/`, merges the deny/ask lists and hook wiring into `.claude/settings.json`, and writes `.github/hooks/agent-guard.json`. `agents` writes `git-reconciler` for each tool. Both print `{target, action, wroteTo}` lists; keep them for the report.
+`hooks` installs the three guard scripts in `.claude/hooks/`, merges the deny/ask lists and hook wiring into `.claude/settings.json` (rules an older scaffold added that blocked setup are removed, the user's own rules stay), and writes `.github/hooks/agent-guard.json`. `agents` writes `git-reconciler` for each tool. Both print `{target, action, wroteTo}` lists; keep them for the report.
 
 ## Step 3 - Analyse
 

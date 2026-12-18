@@ -15,7 +15,7 @@ A plugin for AI coding assistants (Claude Code and GitHub Copilot) that carries 
 
 **New to this?** A quick glossary:
 - **Plugin** - a package you install once that adds new abilities to your AI tool.
-- **Skill** - a task the AI can run, written as instructions it follows step by step.
+- **Skill** - a task the AI can run, written as instructions it follows step by step. Every skill is also a command you can type, such as `/ai-kittle:update`. In your project, Claude Code reads skills from `.claude/skills/` and Copilot from `.github/skills/`; the scaffold writes both.
 - **Hook** - a script that runs automatically before/after the AI does something, so you can block or log risky actions.
 - **Sub-agent** - a specialized assistant for one job (here, fixing git conflicts) that the main AI can call in.
 - **AGENTS.md / CLAUDE.md** - plain-English project notes the AI reads before it touches your code.
@@ -118,7 +118,7 @@ It shows the files it would create without changing anything. Say "go ahead" whe
 | Permission error on Mac/Linux during `npm install -g` | Run the same command with `sudo` in front, or install Node with nvm: <https://github.com/nvm-sh/nvm> |
 | Not sure what is missing on your computer | Type `/ai-kittle:update doctor`. It lists what is missing and how to install it on your system. |
 | `running scripts is disabled on this system` (Windows PowerShell) | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` in PowerShell, then reopen it. |
-| It does not react to your request | Restart the tool inside your project folder, then use the command instead: `/ai-kittle:agent-scaffold both` (Claude Code). |
+| It does not react to your request | Restart the tool inside your project folder, then type the command instead: `/ai-kittle:agent-scaffold both`. |
 
 ### Updating later
 
@@ -151,13 +151,14 @@ copilot plugin update ai-kittle@ai-kittle
 
 More ways to start each skill, with all options: [agent-scaffold](skills/agent-scaffold/README.md), [code-quality](skills/code-quality/README.md), [agent-tools](skills/agent-tools/README.md) and [update](skills/update/README.md).
 
-| You want to | In Claude Code type | In Copilot CLI just ask |
+| You want to | Type (Claude Code or Copilot CLI) | Or just ask |
 | --- | --- | --- |
 | Set up a project for AI (preview first) | `/ai-kittle:agent-scaffold both --dry-run` | "Scaffold the agent config for this repo, dry run first." |
 | Set it up for real | `/ai-kittle:agent-scaffold both` | "Scaffold the agent config for this repo." |
 | Set it up in a few seconds (draft notes) | `/ai-kittle:agent-scaffold both --fast` | "Scaffold the agent config for this repo, fast mode." |
 | Check your code before a commit | `/ai-kittle:code-quality` | "Run a code quality check on my changes." |
 | Install the browser, docs and short-answer helpers | `/ai-kittle:agent-tools all` | "Set up Playwright CLI, Context7 and Caveman." |
+| Check your computer has what the plugin needs | `/ai-kittle:update doctor` | "Check my computer for the ai-kittle plugin." |
 | Update the plugin in both tools | `/ai-kittle:update` | "Update the ai-kittle plugin." |
 | Bring a project's safety guard up to date (after the update and a restart) | `/ai-kittle:update refresh` | "Refresh the guard in this project." |
 
@@ -174,6 +175,8 @@ More ways to start each skill, with all options: [agent-scaffold](skills/agent-s
 Less severe actions (deleting a single file, undoing changes in one file, `git rm`) just ask you to confirm first.
 
 It does **not** get in the way of normal work or setting up a new project: installing packages (`npm install`, `pnpm add`), project generators, `git init` / `commit` / `push`, creating and editing files, writing a `.env.example`, creating a `.env` from it with sample values, and clearing build output (`rm -rf node_modules dist`) all run without a prompt.
+
+The AI can still edit its own settings and hook files (`.claude/settings.json`, `.claude/hooks/`, `.github/hooks/`), so you can ask it to change the rules. After a plugin update, `/ai-kittle:update refresh` brings an existing project's guard up to the new version.
 
 This is a safety net, not a lock: it catches the common cases, not every possible trick. Always start `claude` or `copilot` from your project's main folder so the guard can find its files.
 

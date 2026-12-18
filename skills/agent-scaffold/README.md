@@ -5,7 +5,7 @@
 ## What it does for you
 
 - **Writes a "project brief" for the AI.** Files like `AGENTS.md` and `CLAUDE.md` tell the AI what your project is, what tools it uses and what rules to follow. The AI reads them every time it starts.
-- **Adds a safety guard.** The AI is blocked from reading your passwords and secret files (like `.env`), from force-pushing over your teammates' work, and from wiping folders. It has to ask you before deleting a file.
+- **Adds a safety guard.** The AI is blocked from reading or printing your passwords and secret files (like `.env`), from writing a real API key into your code, from force-pushing or throwing away work with git, and from wiping folders or deleting important files such as `package.json`. It has to ask you before deleting a single file. Normal work is not slowed down: installing packages, creating files, setting up a new project, writing a `.env.example` and clearing `node_modules` all run without a prompt.
 - **Adds helpers.** A code-checking skill, a helper that fixes git merge conflicts, and frontend/backend guides:
   - It checks what the folder is for (frontend, backend or both) from its dependencies, files and folder names, and adds only the guides that fit. If it cannot tell, it asks you.
   - **Project already has code:** the guides copy how *your* code is organised, so the AI follows your existing structure.
@@ -16,7 +16,7 @@ It never deletes or replaces your files. If a file it wants to create already ex
 
 ## Before you start
 
-1. Install Node.js 18 or newer and git.
+1. Install Node.js 18 or newer and git. Not sure what you have? The skill checks your computer first and tells you exactly what to install, for Windows, Mac, Linux or WSL. You can also run that check on its own: `/ai-kittle:update doctor`.
 2. Open a terminal (Command Prompt, PowerShell or Terminal on Mac) **inside the project folder** you want to set up.
 3. Install the `ai-kittle` plugin for this project (see the main README; in Claude Code it is installed per project).
 4. Start your AI tool: type `claude` or `copilot` and press Enter.
@@ -36,7 +36,7 @@ Type any of these in plain English:
 
 If you only ask *how*, it explains first and writes nothing until you say yes.
 
-### Option 2: type the command (Claude Code only)
+### Option 2: type the command (Claude Code and Copilot CLI)
 
 ```
 /ai-kittle:agent-scaffold both
@@ -58,8 +58,13 @@ You can change the last word:
 ## When it's done
 
 1. Close the AI tool and start it again in the same folder, so the safety guard switches on.
-2. Test it: ask the AI *"read the .env file"*. It should refuse.
+2. Test it: ask the AI *"read the .env file"*. It should refuse. Ask it to *"delete node_modules"* and it should just do it.
 3. If it saved any `.generated` files, open them next to your originals and copy over the parts you want.
+4. Commit the new files (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.github/`) so your teammates get the same setup.
+
+## Later: keeping it up to date
+
+When a new version of the plugin comes out, type `/ai-kittle:update`, restart the tool, then `/ai-kittle:update refresh` in this project. It updates the safety guard and its rules here and keeps your own changes. See the [update skill](../update/README.md).
 
 ## Words you might not know
 

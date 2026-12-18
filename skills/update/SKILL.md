@@ -42,7 +42,7 @@ node "$U" update --tools both
 
 It refreshes the plugin catalog, then updates each install: every Claude Code project that has the plugin and the user-wide install, and the Copilot CLI install. `rows[]` gives `tool`, `scope`, `project`, `before`, `after`, `status` (`updated`, `already the latest`, `skipped`, `failed`, `plugin not installed`, `not on this computer`) and `message`.
 
-Report each row as "Claude Code, project practice-exam: 0.8.0 -> 0.9.0, updated". For `failed`, quote `message` and suggest the matching fix from the table below. Never retry with `--force`, `sudo` or a reinstall without asking.
+Report each row as "Claude Code, project my-app: 0.8.0 -> 0.9.0, updated". For `failed`, quote `message` and suggest the matching fix from the table below. Never retry with `--force`, `sudo` or a reinstall without asking.
 
 ## Step 3 - Restart
 
