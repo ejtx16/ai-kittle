@@ -4,7 +4,9 @@
  * Update this plugin in Claude Code and GitHub Copilot CLI, then bring a scaffolded project's guard files up to date.
  * No dependencies. Prints JSON.
  *
- *   node update.js check   [--tools both|claude|copilot]          what is installed, what is new; changes nothing
+ *   node update.js doctor  [<repo>]                               does this computer have what the plugin needs (Node.js,
+ *                                                                 git, Claude Code / Copilot CLI, Git Bash, PowerShell policy, ...)
+ *   node update.js check   [--tools both|claude|copilot]          doctor, plus what is installed and what is new; changes nothing
  *   node update.js update  [--tools both|claude|copilot]          refresh the catalog, update every install
  *   node update.js refresh [<repo>] [--dry-run] [--no-cli]        after a restart: copy the new guard hooks into a
  *                                                                 scaffolded project and re-mirror its Copilot skills
@@ -20,6 +22,7 @@ const { spawnSync } = require('child_process');
 const PLUGIN_ROOT = path.resolve(__dirname, '..', '..', '..');
 const SCAFFOLD_DIR = path.join(PLUGIN_ROOT, 'skills', 'agent-scaffold');
 const HOOK_SCRIPTS = ['guard.js', 'prompt-guard.js', 'activity-logger.js'];
+const { doctor } = require(path.join(SCAFFOLD_DIR, 'scripts', 'doctor.js'));
 
 function readJson(p) {
   try {
@@ -37,12 +40,13 @@ function plugin() {
 }
 
 function parseArgs(argv) {
-  const out = { _: [], tools: 'both', dryRun: false, noCli: false };
+  const out = { _: [], tools: 'both', dryRun: false, noCli: false, noDoctor: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--tools') out.tools = argv[++i] || 'both';
     else if (a === '--dry-run') out.dryRun = true;
     else if (a === '--no-cli') out.noCli = true;
+    else if (a === '--no-doctor') out.noDoctor = true;
     else out._.push(a);
   }
   if (!['both', 'claude', 'copilot'].includes(out.tools)) out.tools = 'both';
@@ -150,13 +154,16 @@ async function check(args) {
     if (!t.installs.length) t.hint = installHint(t.tool, p, t.repo || repo);
     for (const i of t.installs) i.status = !latest ? 'unknown' : newer(latest, i.version) ? 'update available' : 'up to date';
   }
-  return { plugin: p.name, running: p.version, latest, source: repo, tools };
+  const env = args.noDoctor ? null : await doctor('.');
+  return { plugin: p.name, running: p.version, latest, source: repo, env, tools };
 }
 
 // ---------------------------------------------------------------- update
 
 async function update(args) {
   const before = await check(args);
+  // Nothing to update with when the computer is missing what the tools need: report that instead.
+  if (before.env && !before.env.ready) return { plugin: before.plugin, env: before.env, rows: [], restart: false, next: ['Fix the failed checks in env, then run the update again.'] };
   const p = plugin();
   const rows = [];
   for (const t of before.tools) {
@@ -194,7 +201,7 @@ async function update(args) {
     }
   }
   // Read the versions back, so the report says what is installed now rather than what was asked for.
-  const after = await check(args);
+  const after = await check(Object.assign({}, args, { noDoctor: true }));
   for (const row of rows) {
     if (row.status !== 'done') continue;
     const t = after.tools.find((x) => x.tool === row.tool) || { installs: [] };
@@ -311,11 +318,12 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   const cmd = args._[0];
   let out;
-  if (cmd === 'check') out = await check(args);
+  if (cmd === 'doctor') out = await doctor(args._[1] || '.');
+  else if (cmd === 'check') out = await check(args);
   else if (cmd === 'update') out = await update(args);
   else if (cmd === 'refresh') out = refresh(args);
   else {
-    process.stderr.write('usage: update.js <check|update|refresh> [--tools both|claude|copilot] (see file header)\n');
+    process.stderr.write('usage: update.js <doctor|check|update|refresh> [--tools both|claude|copilot] (see file header)\n');
     process.exit(1);
   }
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');

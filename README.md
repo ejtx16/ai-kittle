@@ -82,6 +82,22 @@ copilot plugin list
 
 Run the one for your tool, from inside your project folder. You should see **ai-kittle** in the list. For Claude Code it shows `Scope: project` and `enabled`; in any other folder it shows as disabled, which is expected.
 
+### Step 4b - Check your computer
+
+Start your tool inside the project (`claude` or `copilot`) and type `/ai-kittle:update doctor` (in Copilot you can also ask "Check my computer for the ai-kittle plugin."). It checks everything the plugin needs and tells you how to fix what is missing, with the exact steps for your system (Windows, Mac, Linux or WSL):
+
+| It checks | Why |
+| --- | --- |
+| Node.js 18 or newer, and `node` reachable from the terminal | The plugin and the safety guard run on it |
+| npm | Installs Claude Code, Copilot CLI and the helpers |
+| git, plus your git name and email | Projects and the guard use git; without a name and email git refuses to commit |
+| Claude Code and Copilot CLI | You need at least one |
+| Git Bash (Windows, for Claude Code) | Claude Code on Windows runs its commands through it |
+| PowerShell script policy (Windows) | A strict policy stops PowerShell from starting `claude` and `copilot` |
+| GitHub CLI `gh` (optional) and internet access to GitHub | Pull request checks, and downloading plugin updates |
+
+It changes nothing on your computer. The setup and update commands run the same check first and stop with a clear message if something required is missing.
+
 ### Step 5 - Try it
 
 1. In the terminal, stay in (or go to) the project you installed it for: `cd path/to/your-project`
@@ -100,6 +116,8 @@ It shows the files it would create without changing anything. Say "go ahead" whe
 | Claude Code shows ai-kittle as "disabled", or the `/ai-kittle:` commands are missing | You are outside the project you installed it for. `cd` into that project, or run the Step 3 command again inside the new project. |
 | Plugin not in the list | Run the Step 3 commands again and read the last message they print. |
 | Permission error on Mac/Linux during `npm install -g` | Run the same command with `sudo` in front, or install Node with nvm: <https://github.com/nvm-sh/nvm> |
+| Not sure what is missing on your computer | Type `/ai-kittle:update doctor`. It lists what is missing and how to install it on your system. |
+| `running scripts is disabled on this system` (Windows PowerShell) | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` in PowerShell, then reopen it. |
 | It does not react to your request | Restart the tool inside your project folder, then use the command instead: `/ai-kittle:agent-scaffold both` (Claude Code). |
 
 ### Updating later

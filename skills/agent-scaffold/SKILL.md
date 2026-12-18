@@ -18,6 +18,17 @@ Generate the agent bootstrap for the repository in the current working directory
 
 If the user asks how to keep the agent away from secrets, force-push or deletes, or says "chat only" / "no files yet": read `references/guard-rules.md`, answer from it instead of generic advice, write nothing, then offer to run the scaffold (`--dry-run` first).
 
+## Step 0 - Check the computer
+
+```bash
+node "$S/doctor.js" .
+```
+
+It checks Node.js (18+, and on PATH because the hooks run `node`), npm, git and its name and email, Claude Code and Copilot CLI, Git Bash (Claude Code on Windows), the PowerShell script policy (Windows), the GitHub CLI and access to GitHub, on Windows, macOS, Linux and WSL. Each check has `status` (`ok`, `warn`, `fail`, `info`) and a `fix` written for this system.
+
+- `ready: false`: show every `fail` with its `why` and `fix` and stop; the guard would not run on this computer. Do not install anything yourself.
+- `warn`: one line each in the final report (for example: commits will fail until the git name and email are set). Continue.
+
 ## Step 1 - Detect
 
 ```bash

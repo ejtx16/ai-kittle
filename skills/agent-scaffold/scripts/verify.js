@@ -457,6 +457,35 @@ function testUpdateRefresh() {
   return { rows, fails };
 }
 
+// The computer check: runs anywhere, finds the running Node.js, and with an empty PATH reports git as a
+// failure with an install hint for this operating system instead of crashing.
+function testDoctor() {
+  const rows = [];
+  let fails = 0;
+  const check = (ok, label) => {
+    if (!ok) fails++;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + label);
+  };
+  const doc = path.join(__dirname, 'doctor.js');
+  const parse = (r) => {
+    try {
+      return JSON.parse(r.stdout);
+    } catch (e) {
+      return null;
+    }
+  };
+  const normal = parse(spawnSync(process.execPath, [doc, '.'], { encoding: 'utf8', timeout: 120000 }));
+  const byId = (res, id) => (res && res.checks.find((c) => c.id === id)) || {};
+  check(!!normal && typeof normal.ready === 'boolean' && byId(normal, 'node').status === 'ok', 'doctor runs and finds Node.js');
+  check(!!normal && normal.checks.every((c) => ['ok', 'warn', 'fail', 'info'].includes(c.status) && (c.status === 'ok' || c.status === 'info' || c.fix)), 'doctor gives every warn and fail a fix');
+  const env = Object.assign({}, process.env, { PATH: path.dirname(process.execPath) + (process.platform === 'win32' ? ';' + path.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : ':/usr/bin/false-dir') });
+  delete env.Path;
+  const bare = parse(spawnSync(process.execPath, [doc, '.'], { encoding: 'utf8', timeout: 120000, env }));
+  const git = byId(bare, 'git');
+  check(!!bare && (git.status === 'fail' ? bare.ready === false && !!git.fix : git.status === 'ok'), 'doctor with git off PATH fails git with a fix (' + (git.status || 'no result') + ')');
+  return { rows, fails };
+}
+
 // One plugin, several manifests (Copilot Agent Plugins 1.0, Claude Code, marketplace catalogs); they must agree.
 function testManifests() {
   const root = path.resolve(SKILL_DIR, '..', '..');
@@ -509,6 +538,7 @@ function selfTest() {
     testSkillSpec(),
     testSkillParity(),
     testUpdateRefresh(),
+    testDoctor(),
     testManifests(),
   ];
   return finish(parts);

@@ -25,15 +25,15 @@ If the user only asks what a tool is, how it works or how to install it, answer 
 
 ## Step 1 - Check the machine
 
-Run these and record the result. A missing command is a result, not an error.
+Run the plugin's computer check and record the result. A missing command is a result, not an error.
 
 ```bash
-node -v
-npm -v
-git --version
+node "<SKILL_DIR>/../agent-scaffold/scripts/doctor.js" .
 ```
 
-Node minimums (from the references): Playwright CLI 20, Context7 CLI 22.13, Caveman CLI 22.13 (the Caveman Claude Code plugin needs 18). Node too old for a picked tool: stop for that tool, tell the user to install the LTS from <https://nodejs.org>, reopen the terminal and run the skill again. Do not install or switch Node versions yourself.
+It reports Node.js, npm, git, the AI tools, the PowerShell script policy on Windows and access to GitHub, each with a `fix` written for this operating system. A `fail` or a `warn` on `npm` blocks the installs: show its `fix` and stop.
+
+Node minimums (from the references): Playwright CLI 20, Context7 CLI 22.13, Caveman CLI 22.13 (the Caveman Claude Code plugin needs 18). Node too old for a picked tool: stop for that tool, show the `fix` of the `node` check, tell the user to reopen the terminal and run the skill again. Do not install or switch Node versions yourself.
 
 ## Step 2 - See what is already there
 

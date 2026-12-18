@@ -8,10 +8,11 @@ A plugin does not update itself. When a new version comes out (for example a str
 
 ## What it does for you
 
-1. **Checks** which tools you have (Claude Code, Copilot CLI or both), where the plugin is installed, which version you have and which is the newest.
-2. **Updates** every install: each Claude Code project that has the plugin, and Copilot CLI.
-3. **Tells you to restart** the tool, because a running session keeps the old version.
-4. **Refreshes your project** after the restart: copies the new guard hooks into the project and adds new safety rules to `.claude/settings.json`. It shows you the list of files first and waits for your yes. Rules you added yourself are kept, and a hook file you changed yourself is never replaced: the new version is saved next to it as `.generated` so you can compare.
+1. **Checks your computer** for what the plugin needs (Node.js, npm, git, Claude Code or Copilot CLI, and on Windows Git Bash and the PowerShell script policy) and tells you how to fix anything missing, with steps for Windows, Mac, Linux or WSL.
+2. **Checks** which tools you have (Claude Code, Copilot CLI or both), where the plugin is installed, which version you have and which is the newest.
+3. **Updates** every install: each Claude Code project that has the plugin, and Copilot CLI.
+4. **Tells you to restart** the tool, because a running session keeps the old version.
+5. **Refreshes your project** after the restart: copies the new guard hooks into the project and adds new safety rules to `.claude/settings.json`. It shows you the list of files first and waits for your yes. Rules you added yourself are kept, and a hook file you changed yourself is never replaced: the new version is saved next to it as `.generated` so you can compare.
 
 It only touches this plugin. It never updates or removes other plugins, and it never commits or pushes.
 
@@ -27,6 +28,7 @@ It only touches this plugin. It never updates or removes other plugins, and it n
 
 | You want to | Type |
 | --- | --- |
+| Check your computer has everything the plugin needs | `/ai-kittle:update doctor` |
 | Check versions, change nothing | `/ai-kittle:update check` |
 | Update Claude Code and Copilot CLI | `/ai-kittle:update` |
 | Update one tool only | `/ai-kittle:update claude` or `/ai-kittle:update copilot` |

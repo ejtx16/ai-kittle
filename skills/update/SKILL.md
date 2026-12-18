@@ -1,6 +1,6 @@
 ---
 name: update
-description: Update the ai-kittle plugin in Claude Code and GitHub Copilot CLI in one go, explained for beginners - checks which tools and installs are on this computer, compares them with the latest version, refreshes the plugin catalog, updates every install, then (after a restart) brings a project's guard hooks and Copilot copies up to date. Use whenever the user says "update the plugin", "update ai-kittle", "upgrade", "get the latest version", "is my plugin up to date", "what version do I have", "the new guard is not working in my project", "refresh the hooks", or pastes an "already registered" or outdated-version message - even if they only name one of the two tools.
+description: Update the ai-kittle plugin in Claude Code and GitHub Copilot CLI in one go, explained for beginners - checks the computer first (Node.js, npm, git, Claude Code or Copilot CLI, Git Bash and PowerShell policy on Windows; Windows, macOS, Linux, WSL), checks which tools and installs are on this computer, compares them with the latest version, refreshes the plugin catalog, updates every install, then (after a restart) brings a project's guard hooks and Copilot copies up to date. Use whenever the user says "update the plugin", "update ai-kittle", "upgrade", "get the latest version", "is my plugin up to date", "what version do I have", "the new guard is not working in my project", "refresh the hooks", "check my computer", "what do I need to install", "is my setup ok", "running scripts is disabled", or pastes an "already registered" or outdated-version message - even if they only name one of the two tools.
 ---
 
 # update
@@ -10,7 +10,7 @@ Update this plugin for Claude Code and Copilot CLI, and refresh the files it put
 ## Setup
 
 - `U="<SKILL_DIR>/scripts/update.js"`, where `SKILL_DIR` is the directory containing this SKILL.md. Every command is `node "$U" ...`, the same on Windows, macOS and Linux.
-- Arguments: `claude`, `copilot` or `both` (default) limit the tools, passed as `--tools <value>`. `check` only reports. `refresh` skips straight to Step 4.
+- Arguments: `claude`, `copilot` or `both` (default) limit the tools, passed as `--tools <value>`. `check` only reports. `doctor` runs only the computer check (Step 1, first part). `refresh` skips straight to Step 4.
 
 ## Step 1 - Check
 
@@ -18,7 +18,13 @@ Update this plugin for Claude Code and Copilot CLI, and refresh the files it put
 node "$U" check --tools both
 ```
 
-The JSON gives `running` (the version of this copy), `latest` (published version, empty when offline), and per tool: `present` (the CLI is on this computer), `installs[]` (`scope`, `version`, `project`, `status`) and `hint` (the install command when the plugin is missing).
+The JSON starts with `env`, the computer check (also available alone as `node "$U" doctor`): `ready`, and `checks[]` with `label`, `status` (`ok`, `warn`, `fail`, `info`), `found`, `need`, `why` and `fix`, the fix already written for this operating system (Windows, macOS, Linux or WSL).
+
+- Any `fail`: show those checks first as "Missing: Node.js 18 or newer. Why: ... Fix: ...", and stop; nothing can update until they are fixed. Do not run the fix commands yourself unless the user asks: most need an installer or a new terminal.
+- Any `warn`: list them after the version table, one line each with the fix. They do not block the update.
+- Leave `ok` and `info` out unless the user asked for the doctor alone; then show the whole list as a table.
+
+Then `running` (the version of this copy), `latest` (published version, empty when offline), and per tool: `present` (the CLI is on this computer), `installs[]` (`scope`, `version`, `project`, `status`) and `hint` (the install command when the plugin is missing).
 
 Report in a short table: tool, where it is installed (all projects, or the project folder name), installed version, latest version, status. Then:
 
