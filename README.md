@@ -135,11 +135,13 @@ More ways to start each skill, with all options: [agent-scaffold](skills/agent-s
 
 | It stops... | Because it's... |
 | --- | --- |
-| Reading/writing `.env` files, API keys, passwords, credentials | Secrets that should never touch source code or chat history |
-| `git push --force`, `git reset --hard`, deleting git history | Hard to undo and risks losing teammates' work |
-| Wiping folders (`rm -rf`), dropping databases | Destructive and irreversible |
+| Reading, printing or overwriting your `.env` files, keys and passwords; printing secret environment variables; writing a real API key, token or database password into a file | Secrets that should never touch source code or chat history |
+| `git push --force`, `git reset --hard`, `git clean -f`, throwing away all your changes, `git branch -D`, deleting git history | Hard to undo and risks losing your or your teammates' work |
+| Wiping folders (`rm -rf src`), deleting important files (`package.json`, configs, `.git`), dropping databases | Destructive and irreversible |
 
-Less severe actions (deleting a single file, `git clean`, removing a branch) just ask you to confirm first, instead of blocking outright.
+Less severe actions (deleting a single file, undoing changes in one file, `git rm`) just ask you to confirm first.
+
+It does **not** get in the way of normal work or setting up a new project: installing packages (`npm install`, `pnpm add`), project generators, `git init` / `commit` / `push`, creating and editing files, writing a `.env.example`, creating a `.env` from it with sample values, and clearing build output (`rm -rf node_modules dist`) all run without a prompt.
 
 This is a safety net, not a lock: it catches the common cases, not every possible trick. Always start `claude` or `copilot` from your project's main folder so the guard can find its files.
 

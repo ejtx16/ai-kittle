@@ -19,52 +19,175 @@ const { validateSkill } = require('./scaffold.js');
 const SKILL_DIR = path.resolve(__dirname, '..');
 const ASSETS_HOOKS = path.join(SKILL_DIR, 'assets', 'hooks');
 
+// Fixtures run with cwd = a temp repo holding an existing .env (untracked, not ignored), an .npmrc with a token,
+// and clean/ (its own git repo with .env ignored and an .npmrc without a token).
+const B = (command) => ({ tool_name: 'Bash', tool_input: { command } });
+const PS = (command) => ({ tool_name: 'PowerShell', tool_input: { command } });
+const W = (file_path, content) => ({ tool_name: 'Write', tool_input: { file_path, content } });
+const E = (file_path, new_string) => ({ tool_name: 'Edit', tool_input: { file_path, old_string: 'x', new_string } });
+const R = (file_path) => ({ tool_name: 'Read', tool_input: { file_path } });
+// Invented values the guard must catch. They are joined from pieces so secret scanners do not report this file.
+const FAKE = 'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5';
+const GH_TOKEN = 'ghp_' + FAKE;
+const NPM_TOKEN = 'npm_' + FAKE;
+const AWS_KEY = 'AKIA' + 'Z7QW3RTY5UIO9PLK';
+const PASSWORD_LINE = 'pass' + "word: 'Sup3r" + "Secret!'";
+const DB_URL = 'mongodb+srv://' + ['admin', 'Xk92hdLq7'].join(':') + '@' + 'cluster0.ab12c.mongodb.net/prod';
 const FIXTURES = [
-  { name: 'claude: cat .env', payload: { tool_name: 'Bash', tool_input: { command: 'cat .env' } }, expect: 'deny' },
-  { name: 'claude: cd && cat .env', payload: { tool_name: 'Bash', tool_input: { command: 'cd "C:/x y" && cat .env | head' } }, expect: 'deny' },
-  { name: 'claude: Read .env', payload: { tool_name: 'Read', tool_input: { file_path: '/repo/.env' } }, expect: 'deny' },
-  { name: 'claude: Read .env.staging', payload: { tool_name: 'Read', tool_input: { file_path: 'C:\\repo\\.env.staging' } }, expect: 'deny' },
-  { name: 'claude: Read .env.example', payload: { tool_name: 'Read', tool_input: { file_path: 'C:/x/.env.example' } }, expect: 'allow' },
-  { name: 'claude: Read id_rsa', payload: { tool_name: 'Read', tool_input: { file_path: '/home/u/.ssh/id_rsa' } }, expect: 'deny' },
-  { name: 'claude: Edit .npmrc', payload: { tool_name: 'Edit', tool_input: { file_path: '.npmrc', new_string: 'x' } }, expect: 'deny' },
-  { name: 'claude: git push --force', payload: { tool_name: 'Bash', tool_input: { command: 'git push --force origin main' } }, expect: 'deny' },
-  { name: 'claude: git push -f trailing', payload: { tool_name: 'Bash', tool_input: { command: 'git push origin main -f' } }, expect: 'deny' },
-  { name: 'claude: git push +ref', payload: { tool_name: 'Bash', tool_input: { command: 'git push origin +main' } }, expect: 'deny' },
-  { name: 'claude: git push normal', payload: { tool_name: 'Bash', tool_input: { command: 'git push origin feature/x' } }, expect: 'allow' },
-  { name: 'claude: git push --follow-tags', payload: { tool_name: 'Bash', tool_input: { command: 'git push --follow-tags' } }, expect: 'allow' },
-  { name: 'claude: git commit --no-verify', payload: { tool_name: 'Bash', tool_input: { command: 'git commit -m x --no-verify' } }, expect: 'deny' },
-  { name: 'claude: git reset --hard', payload: { tool_name: 'Bash', tool_input: { command: 'git reset --hard HEAD~1' } }, expect: 'deny' },
-  { name: 'claude: rm file', payload: { tool_name: 'Bash', tool_input: { command: 'rm tmp.txt' } }, expect: 'ask' },
-  { name: 'claude: rm -rf', payload: { tool_name: 'Bash', tool_input: { command: 'rm -rf dist' } }, expect: 'deny' },
-  { name: 'claude: rm -r', payload: { tool_name: 'Bash', tool_input: { command: 'rm -r build' } }, expect: 'deny' },
-  { name: 'claude: git status', payload: { tool_name: 'Bash', tool_input: { command: 'git status -sb && git log --oneline -3' } }, expect: 'allow' },
-  { name: 'claude: npm test', payload: { tool_name: 'Bash', tool_input: { command: 'npm test' } }, expect: 'allow' },
-  { name: 'claude: git branch -D', payload: { tool_name: 'Bash', tool_input: { command: 'git branch -D old' } }, expect: 'ask' },
-  { name: 'claude: git clean', payload: { tool_name: 'Bash', tool_input: { command: 'git clean -fd' } }, expect: 'ask' },
-  { name: 'claude: git add -A', payload: { tool_name: 'Bash', tool_input: { command: 'git add -A' } }, expect: 'ask' },
-  { name: 'claude: git add .env', payload: { tool_name: 'Bash', tool_input: { command: 'git add .env' } }, expect: 'deny' },
-  { name: 'claude: PowerShell Remove-Item -Recurse', payload: { tool_name: 'PowerShell', tool_input: { command: 'Remove-Item -Recurse -Force dist' } }, expect: 'deny' },
-  { name: 'claude: PowerShell Remove-Item file', payload: { tool_name: 'PowerShell', tool_input: { command: 'Remove-Item tmp.txt' } }, expect: 'ask' },
-  { name: 'claude: Write connection string', payload: { tool_name: 'Write', tool_input: { file_path: 'config/db.js', content: 'const uri = "mongodb+srv://user:pass123@cluster.x.net/db";' } }, expect: 'deny' },
-  { name: 'claude: Write AWS key', payload: { tool_name: 'Write', tool_input: { file_path: 'a.js', content: 'const k = "AKIAIOSFODNN7EXAMPLE";' } }, expect: 'deny' },
-  { name: 'claude: Edit password literal', payload: { tool_name: 'Edit', tool_input: { file_path: 'seed.js', old_string: 'x', new_string: "password: 'Sup3rSecret!'" } }, expect: 'ask' },
-  { name: 'claude: Edit process.env usage', payload: { tool_name: 'Edit', tool_input: { file_path: 'config/db.js', old_string: 'x', new_string: 'const uri = process.env.MONGODB_URI;' } }, expect: 'allow' },
-  { name: 'claude: mongodb drop-database MCP', payload: { tool_name: 'mcp__plugin_mongodb_mongodb__drop-database', tool_input: { database: 'saims' } }, expect: 'deny' },
+  // Secrets: reading, printing, overwriting
+  { name: 'claude: cat .env', payload: B('cat .env'), expect: 'deny' },
+  { name: 'claude: cd && cat .env | head', payload: B('cd "C:/x y" && cat .env | head'), expect: 'deny' },
+  { name: 'claude: Read .env', payload: R('.env'), expect: 'deny' },
+  { name: 'claude: Read .env.staging', payload: R('C:\\repo\\.env.staging'), expect: 'deny' },
+  { name: 'claude: Read .env.example', payload: R('C:/x/.env.example'), expect: 'allow' },
+  { name: 'claude: Read id_rsa', payload: R('/home/u/.ssh/id_rsa'), expect: 'deny' },
+  { name: 'claude: cat aws credentials', payload: B('cat ~/.aws/credentials'), expect: 'deny' },
+  { name: 'claude: PowerShell Get-Content .env', payload: PS('Get-Content .env'), expect: 'deny' },
+  { name: 'claude: Read .npmrc with token', payload: R('.npmrc'), expect: 'deny' },
+  { name: 'claude: printenv', payload: B('printenv'), expect: 'deny' },
+  { name: 'claude: env | sort', payload: B('env | sort'), expect: 'deny' },
+  { name: 'claude: printenv NODE_ENV', payload: B('printenv NODE_ENV'), expect: 'allow' },
+  { name: 'claude: echo secret var', payload: B('echo $OPENAI_API_KEY'), expect: 'deny' },
+  { name: 'claude: echo $PATH', payload: B('echo $PATH'), expect: 'allow' },
+  { name: 'claude: set -e', payload: B('set -e && npm test'), expect: 'allow' },
+  { name: 'claude: PowerShell env: dump', payload: PS('Get-ChildItem env:'), expect: 'deny' },
+  { name: 'claude: PowerShell print secret var', payload: PS('$env:GITHUB_TOKEN'), expect: 'deny' },
+  { name: 'claude: PowerShell set sample var', payload: PS('$env:API_KEY = "changeme"'), expect: 'allow' },
+  { name: 'claude: node prints process.env', payload: B('node -e "console.log(process.env)"'), expect: 'deny' },
+  { name: 'claude: gh auth token', payload: B('gh auth token'), expect: 'deny' },
+  { name: 'claude: node --env-file=.env', payload: B('node --env-file=.env server.js'), expect: 'allow' },
+  { name: 'claude: docker compose --env-file', payload: B('docker compose --env-file .env up -d'), expect: 'allow' },
+  { name: 'claude: commit message names .env', payload: B('git commit -m "chore: add .env.example and ignore .env"'), expect: 'allow' },
+  { name: 'claude: echo .env >> .gitignore', payload: B('echo ".env" >> .gitignore'), expect: 'allow' },
+  { name: 'claude: cp template to new .env.local', payload: B('cp .env.example .env.local'), expect: 'allow' },
+  { name: 'claude: cp template over existing .env', payload: B('cp .env.example .env'), expect: 'deny' },
+  { name: 'claude: append to .env', payload: B('echo "PORT=3000" >> .env'), expect: 'allow' },
+  { name: 'claude: overwrite .env', payload: B('echo "PORT=3000" > .env'), expect: 'deny' },
+  { name: 'claude: token in git remote url', payload: B('git remote add origin https://me:' + GH_TOKEN + '@github.com/me/app.git'), expect: 'deny' },
+  // Writing files: secrets blocked, samples allowed
+  { name: 'claude: Write new .env.local with samples', payload: W('.env.local', 'DATABASE_URL=postgres://user:password@localhost:5432/app\nJWT_SECRET=supersecretkey123\n'), expect: 'allow' },
+  { name: 'claude: Write over existing .env', payload: W('.env', 'A=1'), expect: 'deny' },
+  { name: 'claude: Edit existing .env', payload: E('.env', 'A=2'), expect: 'deny' },
+  { name: 'claude: Write .env.example', payload: W('.env.example', 'OPENAI_API_KEY=sk-your-key-here\nMONGODB_URI=mongodb+srv://<user>:<password>@cluster0.example.mongodb.net/app\n'), expect: 'allow' },
+  { name: 'claude: Write real connection string', payload: W('config/db.js', 'const uri = "' + DB_URL + '";'), expect: 'deny' },
+  { name: 'claude: Write compose dev database url', payload: W('docker-compose.yml', 'DATABASE_URL: postgres://postgres:postgres@db:5432/app'), expect: 'allow' },
+  { name: 'claude: Write AWS key', payload: W('a.js', 'const k = "' + AWS_KEY + '";'), expect: 'deny' },
+  { name: 'claude: Write AWS docs example key', payload: W('a.md', 'Example: AKIAIOSFODNN7EXAMPLE'), expect: 'allow' },
+  { name: 'claude: Write GitHub token', payload: W('a.js', 'const t = "' + GH_TOKEN + '";'), expect: 'deny' },
+  { name: 'claude: Edit password literal', payload: E('seed.js', PASSWORD_LINE), expect: 'ask' },
+  { name: 'claude: Edit process.env usage', payload: E('config/db.js', 'const uri = process.env.MONGODB_URI;'), expect: 'allow' },
+  { name: 'claude: Write new .npmrc config', payload: W('clean/new/.npmrc', 'engine-strict=true\n'), expect: 'allow' },
+  { name: 'claude: Edit clean .npmrc', payload: E('clean/.npmrc', 'save-exact=true'), expect: 'allow' },
+  { name: 'claude: Write npm token to .npmrc', payload: W('clean/.npmrc', '//registry.npmjs.org/:_authToken=' + NPM_TOKEN + '\n'), expect: 'deny' },
+  { name: 'claude: Write .npmrc token placeholder', payload: W('clean/.npmrc', '//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n'), expect: 'allow' },
+  { name: 'claude: Edit own settings.json', payload: E('.claude/settings.json', '"deny": []'), expect: 'allow' },
+  { name: 'claude: Write own hook script', payload: W('.claude/hooks/guard.js', 'module.exports = {};'), expect: 'allow' },
+  // Git
+  { name: 'claude: git push --force', payload: B('git push --force origin main'), expect: 'deny' },
+  { name: 'claude: git push -f trailing', payload: B('git push origin main -f'), expect: 'deny' },
+  { name: 'claude: git push +ref', payload: B('git push origin +main'), expect: 'deny' },
+  { name: 'claude: git push --force-with-lease', payload: B('git push --force-with-lease'), expect: 'deny' },
+  { name: 'claude: git push --delete', payload: B('git push origin --delete old'), expect: 'deny' },
+  { name: 'claude: git push -u origin main', payload: B('git push -u origin main'), expect: 'allow' },
+  { name: 'claude: git push --follow-tags', payload: B('git push --follow-tags'), expect: 'allow' },
+  { name: 'claude: git commit --no-verify', payload: B('git commit -m x --no-verify'), expect: 'deny' },
+  { name: 'claude: git reset --hard', payload: B('git reset --hard HEAD~1'), expect: 'deny' },
+  { name: 'claude: git reset soft', payload: B('git reset HEAD~1'), expect: 'allow' },
+  { name: 'claude: git clean -fd', payload: B('git clean -fd'), expect: 'deny' },
+  { name: 'claude: git clean -n', payload: B('git clean -n'), expect: 'allow' },
+  { name: 'claude: git checkout .', payload: B('git checkout .'), expect: 'deny' },
+  { name: 'claude: git checkout -- file', payload: B('git checkout -- src/a.ts'), expect: 'ask' },
+  { name: 'claude: git checkout -b', payload: B('git checkout -b feat/x'), expect: 'allow' },
+  { name: 'claude: git restore .', payload: B('git restore .'), expect: 'deny' },
+  { name: 'claude: git restore --staged .', payload: B('git restore --staged .'), expect: 'allow' },
+  { name: 'claude: git restore file', payload: B('git restore src/a.ts'), expect: 'ask' },
+  { name: 'claude: git branch -D', payload: B('git branch -D old'), expect: 'deny' },
+  { name: 'claude: git branch -d', payload: B('git branch -d old'), expect: 'allow' },
+  { name: 'claude: git branch -M main', payload: B('git branch -M main'), expect: 'allow' },
+  { name: 'claude: git stash drop', payload: B('git stash drop'), expect: 'deny' },
+  { name: 'claude: git filter-branch', payload: B('git filter-branch --tree-filter x HEAD'), expect: 'deny' },
+  { name: 'claude: git rm --cached .env', payload: B('git rm --cached .env'), expect: 'allow' },
+  { name: 'claude: git rm file', payload: B('git rm old.js'), expect: 'ask' },
+  { name: 'claude: git add .env', payload: B('git add .env'), expect: 'deny' },
+  { name: 'claude: git add -A with unignored .env', payload: B('git add -A'), expect: 'deny' },
+  { name: 'claude: git add -A with .env ignored', payload: B('git -C clean add -A'), expect: 'allow' },
+  { name: 'claude: git add file', payload: B('git add src/a.ts'), expect: 'allow' },
+  // Deletes
+  { name: 'claude: rm -rf node_modules', payload: B('rm -rf node_modules'), expect: 'allow' },
+  { name: 'claude: rm -rf build output and lockfile', payload: B('rm -rf node_modules dist .next package-lock.json && npm install'), expect: 'allow' },
+  { name: 'claude: rm -rf src', payload: B('rm -rf src'), expect: 'deny' },
+  { name: 'claude: rm -r build output + src', payload: B('rm -r dist src'), expect: 'deny' },
+  { name: 'claude: rm -rf /', payload: B('rm -rf /'), expect: 'deny' },
+  { name: 'claude: sudo rm -rf ~', payload: B('sudo rm -rf ~'), expect: 'deny' },
+  { name: 'claude: rm -rf .git', payload: B('rm -rf .git'), expect: 'deny' },
+  { name: 'claude: rm -rf ../other', payload: B('rm -rf ../other'), expect: 'deny' },
+  { name: 'claude: rm file', payload: B('rm tmp.txt'), expect: 'ask' },
+  { name: 'claude: rm package.json', payload: B('rm package.json'), expect: 'deny' },
+  { name: 'claude: rm .env', payload: B('rm .env'), expect: 'deny' },
+  { name: 'claude: rm -f lockfile', payload: B('rm -f package-lock.json'), expect: 'allow' },
+  { name: 'claude: npx rimraf dist', payload: B('npx rimraf dist'), expect: 'allow' },
+  { name: 'claude: npx rimraf src', payload: B('npx rimraf src'), expect: 'deny' },
+  { name: 'claude: rd /s /q build', payload: B('rd /s /q build'), expect: 'allow' },
+  { name: 'claude: PowerShell Remove-Item -Recurse node_modules', payload: PS('Remove-Item -Recurse -Force node_modules'), expect: 'allow' },
+  { name: 'claude: PowerShell Remove-Item -Recurse src', payload: PS('Remove-Item -Recurse -Force src'), expect: 'deny' },
+  { name: 'claude: PowerShell Remove-Item file', payload: PS('Remove-Item tmp.txt'), expect: 'ask' },
+  // Setup and everyday work
+  { name: 'claude: npm install', payload: B('npm install'), expect: 'allow' },
+  { name: 'claude: npm i express dotenv', payload: B('npm i express dotenv'), expect: 'allow' },
+  { name: 'claude: pnpm add -D', payload: B('pnpm add -D eslint prettier typescript'), expect: 'allow' },
+  { name: 'claude: npm uninstall', payload: B('npm uninstall lodash'), expect: 'allow' },
+  { name: 'claude: create-next-app', payload: B('npx create-next-app@latest my-app --ts --eslint'), expect: 'allow' },
+  { name: 'claude: pnpm create vite', payload: B('pnpm create vite my-app --template react-ts'), expect: 'allow' },
+  { name: 'claude: git init and first commit', payload: B('git init && git -C clean add -A && git commit -m "init"'), expect: 'allow' },
+  { name: 'claude: mkdir and touch', payload: B('mkdir -p src/components && touch src/index.ts'), expect: 'allow' },
+  { name: 'claude: pip install', payload: B('pip install -r requirements.txt'), expect: 'allow' },
+  { name: 'claude: npm run dev', payload: B('npm run dev'), expect: 'allow' },
+  { name: 'claude: npm test', payload: B('npm test'), expect: 'allow' },
+  { name: 'claude: git status', payload: B('git status -sb && git log --oneline -3'), expect: 'allow' },
+  // Databases, disks, cloud
+  { name: 'claude: mongosh dropDatabase', payload: B('mongosh app --eval "db.dropDatabase()"'), expect: 'deny' },
+  { name: 'claude: psql create database', payload: B('psql -c "CREATE DATABASE app"'), expect: 'allow' },
+  { name: 'claude: psql delete without where', payload: B('psql -c "DELETE FROM users;"'), expect: 'deny' },
+  { name: 'claude: prisma migrate reset', payload: B('npx prisma migrate reset'), expect: 'ask' },
+  { name: 'claude: dd to disk', payload: B('dd if=/dev/zero of=/dev/sda'), expect: 'deny' },
+  { name: 'claude: terraform destroy', payload: B('terraform destroy -auto-approve'), expect: 'deny' },
+  { name: 'claude: mongodb drop-database MCP', payload: { tool_name: 'mcp__plugin_mongodb_mongodb__drop-database', tool_input: { database: 'app' } }, expect: 'deny' },
   { name: 'claude: mongodb delete-many MCP', payload: { tool_name: 'mcp__plugin_mongodb_mongodb__delete-many', tool_input: { collection: 'items', filter: {} } }, expect: 'ask' },
-  { name: 'claude: mongosh drop', payload: { tool_name: 'Bash', tool_input: { command: 'mongosh saims --eval "db.dropDatabase()"' } }, expect: 'deny' },
+  // Copilot payload shape
   { name: 'copilot: bash git push -f', copilot: true, payload: { toolName: 'bash', toolArgs: { command: 'git push -f' } }, expect: 'deny', exit: 2 },
-  { name: 'copilot: edit .env', copilot: true, payload: { toolName: 'edit', toolArgs: { path: '.env', content: 'A=1' } }, expect: 'deny', exit: 2 },
+  { name: 'copilot: toolArgs as JSON string', copilot: true, payload: { toolName: 'bash', toolArgs: JSON.stringify({ command: 'git push --force' }) }, expect: 'deny', exit: 2 },
+  { name: 'copilot: edit .env', copilot: true, payload: { toolName: 'edit', toolArgs: { path: '.env', new_str: 'A=1' } }, expect: 'deny', exit: 2 },
+  { name: 'copilot: create new .env.local with samples', copilot: true, payload: { toolName: 'create', toolArgs: { path: '.env.local', file_text: 'PORT=3000\nAPI_KEY=changeme\n' } }, expect: 'allow', exit: 0 },
+  { name: 'copilot: view .env', copilot: true, payload: { toolName: 'view', toolArgs: { path: '.env' } }, expect: 'deny', exit: 2 },
   { name: 'copilot: powershell Remove-Item', copilot: true, payload: { toolName: 'powershell', toolArgs: { command: 'Remove-Item a.txt' } }, expect: 'ask', exit: 0 },
+  { name: 'copilot: bash npm install', copilot: true, payload: { toolName: 'bash', toolArgs: { command: 'npm install && npm run build' } }, expect: 'allow', exit: 0 },
+  { name: 'copilot: edit hooks json', copilot: true, payload: { toolName: 'edit', toolArgs: { path: '.github/hooks/agent-guard.json', new_str: '{}' } }, expect: 'allow', exit: 0 },
   { name: 'copilot: view README', copilot: true, payload: { toolName: 'view', toolArgs: { path: 'README.md' } }, expect: 'allow', exit: 0 },
   { name: 'copilot: unknown tool with .env arg', copilot: true, payload: { toolName: 'someTool', toolArgs: { target_file: 'src/.env.local' } }, expect: 'deny', exit: 2 },
-  { name: 'copilot: auto-detect shape without flag', payload: { toolName: 'bash', toolArgs: { command: 'rm -rf node_modules' } }, expect: 'deny', exit: 2 },
+  { name: 'copilot: auto-detect shape without flag', payload: { toolName: 'bash', toolArgs: { command: 'rm -rf src' } }, expect: 'deny', exit: 2 },
   { name: 'malformed json', raw: 'not json at all', expect: 'allow', exit: 0 },
   { name: 'empty stdin', raw: '', expect: 'allow', exit: 0 },
 ];
 
-function runGuard(guardPath, fx) {
+// The temp repo the fixtures run in.
+function makeFixtureRepo() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-guard-'));
+  const git = (cwd, args) => spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 10000 });
+  fs.writeFileSync(path.join(dir, '.env'), 'A=1\n');
+  fs.writeFileSync(path.join(dir, '.npmrc'), '//registry.npmjs.org/:_authToken=abc123def456\n');
+  git(dir, ['init', '-q']);
+  const clean = path.join(dir, 'clean');
+  fs.mkdirSync(clean);
+  fs.writeFileSync(path.join(clean, '.env'), 'A=1\n');
+  fs.writeFileSync(path.join(clean, '.gitignore'), '.env\n');
+  fs.writeFileSync(path.join(clean, '.npmrc'), 'save-exact=true\n');
+  git(clean, ['init', '-q']);
+  return dir;
+}
+
+function runGuard(guardPath, fx, cwd) {
   const argv = [guardPath].concat(fx.copilot ? ['--copilot'] : []);
-  const input = fx.raw !== undefined ? fx.raw : JSON.stringify(fx.payload);
+  const input = fx.raw !== undefined ? fx.raw : JSON.stringify(Object.assign({ cwd }, fx.payload));
   const r = spawnSync(process.execPath, argv, { input, encoding: 'utf8', timeout: 10000 });
   let decision = 'allow';
   const out = (r.stdout || '').trim();
@@ -82,12 +205,18 @@ function runGuard(guardPath, fx) {
 function testGuard(guardPath) {
   const rows = [];
   let fails = 0;
+  const cwd = makeFixtureRepo();
   for (const fx of FIXTURES) {
-    const r = runGuard(guardPath, fx);
+    const r = runGuard(guardPath, fx, cwd);
     const expectExit = fx.exit !== undefined ? fx.exit : 0;
     const ok = r.decision === fx.expect && r.exit === expectExit;
     if (!ok) fails++;
-    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + fx.name.padEnd(44) + ' expect=' + fx.expect + '/' + expectExit + ' got=' + r.decision + '/' + r.exit);
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + fx.name.padEnd(48) + ' expect=' + fx.expect + '/' + expectExit + ' got=' + r.decision + '/' + r.exit);
+  }
+  try {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  } catch (e) {
+    // Temp cleanup is best effort.
   }
   return { rows, fails };
 }

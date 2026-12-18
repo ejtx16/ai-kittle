@@ -595,6 +595,13 @@ function unionArray(a, b) {
   return out;
 }
 
+// Permission rules earlier versions of the scaffold wrote. They blocked setup work (creating .env from a template,
+// reading .env.example, rm -rf node_modules, git add -A, database shells) that guard.js now judges case by case.
+const RETIRED_RULES = {
+  deny: ['Read(./.env.*)', 'Read(**/.env.*)', 'Edit(./.env.*)', 'Edit(**/.env.*)', 'Write(./.env)', 'Write(./.env.*)', 'Write(**/.env)', 'Write(**/.env.*)', 'Read(**/.npmrc)', 'Read(**/credentials*)', 'Bash(rm -rf:*)', 'Bash(rm -fr:*)', 'Bash(rm -r:*)', 'Bash(rm -R:*)', 'PowerShell(Remove-Item * -Recurse*)'],
+  ask: ['Bash(rm:*)', 'Bash(rmdir:*)', 'Bash(del:*)', 'Bash(unlink:*)', 'Bash(git branch -D:*)', 'Bash(git branch -d:*)', 'Bash(git clean:*)', 'Bash(git checkout -- *)', 'Bash(git restore:*)', 'Bash(git rm:*)', 'Bash(git add -A:*)', 'Bash(git stash drop:*)', 'Bash(git stash clear:*)', 'Bash(mongosh:*)', 'Bash(mongo:*)', 'Bash(psql:*)', 'Bash(mysql:*)', 'Bash(sqlite3:*)', 'PowerShell(Remove-Item:*)', 'PowerShell(rm:*)', 'PowerShell(del:*)', 'PowerShell(rd:*)'],
+};
+
 function mergeSettings(root, args, results) {
   const fragment = readJson(path.join(ASSETS, 'hooks', 'claude.settings.fragment.json'));
   const relPath = '.claude/settings.json';
@@ -611,9 +618,17 @@ function mergeSettings(root, args, results) {
   }
   const merged = JSON.parse(JSON.stringify(current));
   merged.permissions = merged.permissions || {};
-  for (const key of ['deny', 'ask']) merged.permissions[key] = unionArray(merged.permissions[key], fragment.permissions[key]);
+  for (const key of ['deny', 'ask']) {
+    // Rules an older scaffold added and the guard now decides itself are taken out; the user's own rules stay.
+    const kept = (merged.permissions[key] || []).filter((r) => !RETIRED_RULES[key].includes(r));
+    merged.permissions[key] = unionArray(kept, fragment.permissions[key]);
+  }
   merged.hooks = merged.hooks || {};
-  for (const event of Object.keys(fragment.hooks)) merged.hooks[event] = unionArray(merged.hooks[event], fragment.hooks[event]);
+  for (const event of Object.keys(fragment.hooks)) {
+    // The scaffold's own hook entries are replaced, not duplicated, when their matcher or timeout changes.
+    const others = (merged.hooks[event] || []).filter((h) => !/\.claude\/hooks\/(guard|prompt-guard|activity-logger)\.js/.test(JSON.stringify(h)));
+    merged.hooks[event] = unionArray(others, fragment.hooks[event]);
+  }
   const content = JSON.stringify(merged, null, 2) + '\n';
   const before = had ? fs.readFileSync(abs, 'utf8') : '';
   if (before === content) {
@@ -686,8 +701,10 @@ function mechanicalVars(d, overrides) {
     SKILLS_LIST: skillsList.join('\n') || '- (none generated)',
     AGENTS_LIST: '- `git-reconciler` - merge conflicts, diverged branches, PR mergeability via git + gh. Claude: `.claude/agents/git-reconciler.md`; Copilot: `.github/agents/git-reconciler.agent.md`.',
     HOOKS_SUMMARY: [
-      '- Deny: reading, editing or writing `.env*` (except `.env.example`), keys, `.npmrc`, `secrets/`, `credentials*`; writing connection strings or API tokens; `git push --force`, `reset --hard`, history rewrite, `--no-verify`; `rm -r*`, `Remove-Item -Recurse`, `dd`, `mkfs`; database drops and unfiltered mass deletes.',
-      '- Ask: plain `rm`/`del`/`Remove-Item`, `git branch -D`, `git clean`, `git checkout --`, `git restore`, `git rm`, `git add -A`, stash drop, remote branch delete, `aws s3 rm`, filtered mass DB writes, DB shells, env dumps.',
+      '- Deny (secrets): reading, printing or overwriting an existing `.env*` (templates such as `.env.example` are fine), keys, `secrets/`, credentials, an `.npmrc` with a token; dumping env vars or printing secret ones (`printenv`, `env`, `echo $API_KEY`, `gh auth token`); writing a real key, token or credentialed connection string into a file or command; staging a secret file (`git add .env`, or `git add -A` while one is not ignored).',
+      '- Deny (destructive): `git push --force` / `-f` / `+ref` / `--delete`, `reset --hard`, `clean -f`, `checkout .` / `restore .`, `branch -D`, `stash drop|clear`, history rewrite, `--no-verify`; recursive deletes of anything but build output; deleting important files (`package.json`, configs, README, LICENSE, `.git`, migrations, databases, `.env`); disk wipes, database drops and unfiltered deletes, `terraform destroy`.',
+      '- Ask: single-file deletes, discarding one file (`git checkout -- f`, `git restore f`), `git rm`, credential-like literals in code, mass database writes, dev database resets (`prisma migrate reset`).',
+      '- Allowed: package installs (npm, pnpm, yarn, bun, pip), project generators, `git init/add/commit/push`, creating and editing files without secrets (including `.claude/` and `.github/hooks/`), a new `.env` from `.env.example` or with sample values, deleting build output (`node_modules`, `dist`, `.next`, lockfiles).',
       '- Scripts: `.claude/hooks/guard.js` (decision), `.claude/hooks/prompt-guard.js` (reminder), `.claude/hooks/activity-logger.js` (writes `docs/activity-log/`).',
       '- Claude Code wiring: `.claude/settings.json` (permissions.deny / permissions.ask run before hooks). Copilot CLI wiring: `.github/hooks/agent-guard.json` (start `copilot` from this folder).',
     ].join('\n'),

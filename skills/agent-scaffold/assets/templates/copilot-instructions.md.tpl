@@ -8,7 +8,7 @@
 - Copilot has no repo-level deny list. For hard enforcement launch with flags, for example:
 
 ```bash
-copilot --deny-tool "shell(git push --force*)" --deny-tool "shell(git push -f*)" --deny-tool "shell(git reset --hard*)" --deny-tool "shell(rm -rf*)"
+copilot --deny-tool "shell(git push --force*)" --deny-tool "shell(git push -f*)" --deny-tool "shell(git reset --hard*)" --deny-tool "shell(git clean -f*)"
 ```
 
 - Path-scoped instructions: `.github/instructions/*.instructions.md` (generated from `.claude/rules/`; edit the source).
