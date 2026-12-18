@@ -1,12 +1,13 @@
 <h1 align="center"><img src="docs/images/banner.svg" alt="ai-kittle" width="720"></h1>
 
-A plugin for AI coding assistants (Claude Code and GitHub Copilot) that carries three skills:
+A plugin for AI coding assistants (Claude Code and GitHub Copilot) that carries four skills:
 
 | Skill | What it does |
 | --- | --- |
 | `agent-scaffold` | Point it at any repo and it sets up everything the AI needs to work there safely: project docs for the AI to read, a safety guard, and a couple of helpers. Frontend and backend guides copy your existing code structure; a brand-new project gets starter guides instead (`frontend-design` from Anthropic, `backend-design` for general best practices) |
 | `code-quality` | Runs the repo's own lint, format, typecheck, test and build commands, reviews the changes against a checklist, fixes what is safe to fix and reports the rest. Works in any repo with no setup |
 | `agent-tools` | Installs and checks three helpers for the AI, with plain-English explanations: Playwright CLI (lets it use a real browser), Context7 CLI (lets it read current library docs) and Caveman (makes its answers short) |
+| `update` | Updates this plugin in Claude Code and Copilot CLI with one command, tells you what changed, then brings the safety guard in your project up to the new version |
 
 **Why it exists:** to teach the basics (`CLAUDE.md`, `AGENTS.md`, rules, hooks, sub-agents, skills, plugins) with small working examples, and to give any team a starter template to make its own. [Read the goal](docs/goal.md).
 
@@ -95,13 +96,24 @@ It shows the files it would create without changing anything. Say "go ahead" whe
 | --- | --- |
 | `claude` or `copilot` "is not recognized" / "command not found" | Close and reopen the terminal. Still failing? Redo Step 2. |
 | `npm` "is not recognized" | Node.js is missing. Redo Step 1. |
-| `Marketplace "ai-kittle" already registered` | Not a problem: that step was already done on this computer. Skip it and run `copilot plugin install ai-kittle@ai-kittle`, or the commands under "Updating later" if the plugin is already installed. |
+| `Marketplace "ai-kittle" already registered` | Not a problem: that step was already done on this computer. Skip it and run `copilot plugin install ai-kittle@ai-kittle`, or see "Updating later" if the plugin is already installed. |
 | Claude Code shows ai-kittle as "disabled", or the `/ai-kittle:` commands are missing | You are outside the project you installed it for. `cd` into that project, or run the Step 3 command again inside the new project. |
 | Plugin not in the list | Run the Step 3 commands again and read the last message they print. |
 | Permission error on Mac/Linux during `npm install -g` | Run the same command with `sudo` in front, or install Node with nvm: <https://github.com/nvm-sh/nvm> |
 | It does not react to your request | Restart the tool inside your project folder, then use the command instead: `/ai-kittle:agent-scaffold both` (Claude Code). |
 
 ### Updating later
+
+A plugin does not update itself: your computer keeps the old copy until you update it. The `update` skill does it for both tools at once.
+
+1. Start your tool inside your project and type `/ai-kittle:update` (or just ask "Update the ai-kittle plugin."). It shows the version you have and the newest one, updates Claude Code and Copilot CLI, and tells you what changed.
+2. Restart the tool when it asks: `/reload-plugins` in Claude Code, or `/exit` and start `copilot` again.
+3. Type `/ai-kittle:update refresh` in each project you set up with `agent-scaffold`. It lists the files it would change (the new safety guard, new rules in `.claude/settings.json`) and waits for your yes. Your own rules are kept.
+4. Commit the changed `.claude/` and `.github/` files so your teammates get them.
+
+Only want to know if you are up to date? Type `/ai-kittle:update check`; it changes nothing.
+
+**First time only:** a copy older than 0.9.0 has no `update` skill yet. Update it once by hand, then use `/ai-kittle:update` from then on.
 
 Claude Code (run inside the project):
 
@@ -114,12 +126,12 @@ Copilot CLI:
 
 ```bash
 copilot plugin marketplace update ai-kittle
-copilot plugin update ai-kittle
+copilot plugin update ai-kittle@ai-kittle
 ```
 
 ## Use
 
-More ways to start each skill, with all options: [agent-scaffold](skills/agent-scaffold/README.md), [code-quality](skills/code-quality/README.md) and [agent-tools](skills/agent-tools/README.md).
+More ways to start each skill, with all options: [agent-scaffold](skills/agent-scaffold/README.md), [code-quality](skills/code-quality/README.md), [agent-tools](skills/agent-tools/README.md) and [update](skills/update/README.md).
 
 | You want to | In Claude Code type | In Copilot CLI just ask |
 | --- | --- | --- |
@@ -128,6 +140,8 @@ More ways to start each skill, with all options: [agent-scaffold](skills/agent-s
 | Set it up in a few seconds (draft notes) | `/ai-kittle:agent-scaffold both --fast` | "Scaffold the agent config for this repo, fast mode." |
 | Check your code before a commit | `/ai-kittle:code-quality` | "Run a code quality check on my changes." |
 | Install the browser, docs and short-answer helpers | `/ai-kittle:agent-tools all` | "Set up Playwright CLI, Context7 and Caveman." |
+| Update the plugin in both tools | `/ai-kittle:update` | "Update the ai-kittle plugin." |
+| Bring a project's safety guard up to date (after the update and a restart) | `/ai-kittle:update refresh` | "Refresh the guard in this project." |
 
 `--fast` sets up the safety guard and writes draft notes without reading your code. Run it again without `--fast` later and the AI completes the notes. A brand-new project uses this mode automatically.
 

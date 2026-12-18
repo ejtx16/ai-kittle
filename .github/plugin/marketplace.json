@@ -8,7 +8,7 @@
     {
       "name": "ai-kittle",
       "source": "./",
-      "description": "Agent skills for Claude Code and GitHub Copilot: agent-scaffold (repo bootstrap with guard hooks, skills, sub-agents, CLAUDE.md/AGENTS.md) and code-quality (quality gates and change review) and agent-tools (Playwright CLI, Context7 CLI and Caveman setup).",
+      "description": "Agent skills for Claude Code and GitHub Copilot: agent-scaffold (repo bootstrap with guard hooks, skills, sub-agents, CLAUDE.md/AGENTS.md) and code-quality (quality gates and change review) agent-tools (Playwright CLI, Context7 CLI and Caveman setup) and update (one-command plugin update for both tools).",
       "version": "0.9.0"
     }
   ]

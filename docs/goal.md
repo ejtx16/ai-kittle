@@ -12,18 +12,19 @@ Teach the basics of working with AI coding agents, using Claude Code and GitHub 
 | Rules / instructions | Smaller notes on one topic each (tech stack, design patterns, business requirements) | `.claude/rules/` for Claude Code, `.github/instructions/` for Copilot, same content |
 | Hooks | Scripts that run before or after the AI acts, used here as a safety guard | The guard `agent-scaffold` installs |
 | Sub-agents | A helper for one job that the main AI calls in | `git-reconciler`, which fixes git conflicts |
-| Skills | A task written down as steps the AI follows | `agent-scaffold`, `code-quality`, `agent-tools` |
+| Skills | A task written down as steps the AI follows | `agent-scaffold`, `code-quality`, `agent-tools`, `update` |
 | Plugins | The package that carries skills and sub-agents so a team can install them once | This repository |
 
 ## What it ships
 
-Three skills, each a small, working example of a skill a team would really use:
+Four skills, each a small, working example of a skill a team would really use:
 
 | Skill | Job |
 | --- | --- |
 | `agent-scaffold` | Sets up any repo so the AI can work there safely: project notes, rules, the safety guard and helpers. Copies the structure of existing code; a brand-new project gets starter guides instead. `--fast` writes draft notes in seconds, and a later full run completes them |
 | `code-quality` | Runs the repo's own lint, format, typecheck, test and build commands, reviews the changes against a checklist, fixes what is safe and reports the rest. No setup needed |
 | `agent-tools` | Installs and checks three helpers, explained in plain English: Playwright CLI (a real browser), Context7 CLI (current library docs) and Caveman (short answers) |
+| `update` | Updates the plugin in Claude Code and Copilot CLI with one command and explains what changed, then refreshes a project's guard files to the new version after a preview |
 
 ## Who it is for
 

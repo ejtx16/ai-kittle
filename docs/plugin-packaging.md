@@ -75,7 +75,7 @@ Both must pass. Then raise the version, commit and push.
 | Add the marketplace | `claude plugin marketplace add <owner/repo>` | `copilot plugin marketplace add <owner/repo>` |
 | Install | `claude plugin install ai-kittle@ai-kittle` | `copilot plugin install ai-kittle@ai-kittle` |
 | See what is installed | `claude plugin list` | `copilot plugin list` |
-| Update | `claude plugin update ai-kittle@ai-kittle` | `copilot plugin update ai-kittle` |
+| Update | `claude plugin update ai-kittle@ai-kittle` (or `/ai-kittle:update`, which does both tools) | `copilot plugin update ai-kittle@ai-kittle` |
 | Remove | `claude plugin uninstall ai-kittle@ai-kittle` | `copilot plugin uninstall ai-kittle` |
 
 Instead of `<owner/repo>` you can give a folder path or a full git URL. A marketplace added from a folder is read live: your edits show up the next time you start the tool, with no reinstall.

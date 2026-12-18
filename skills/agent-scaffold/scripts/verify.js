@@ -407,6 +407,56 @@ function testSkillSpec() {
   return { rows, fails };
 }
 
+// The update skill's refresh step on a scaffolded project: replaces the scaffold's own hook scripts, keeps a
+// rewritten one (new copy as .generated), leaves the rest unchanged, and a second run changes nothing it owns.
+function testUpdateRefresh() {
+  const rows = [];
+  let fails = 0;
+  const check = (ok, label) => {
+    if (!ok) fails++;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + label);
+  };
+  const updater = path.resolve(SKILL_DIR, '..', 'update', 'scripts', 'update.js');
+  if (!fs.existsSync(updater)) return { rows: ['SKIP  update skill not found next to agent-scaffold'], fails: 0 };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-update-'));
+  try {
+    spawnSync(process.execPath, [path.join(__dirname, 'scaffold.js'), 'init', tmp, '--tools', 'both'], { encoding: 'utf8', timeout: 30000 });
+    const hooks = path.join(tmp, '.claude', 'hooks');
+    fs.writeFileSync(path.join(hooks, 'guard.js'), '/*\n * agent-scaffold guard.js (an older version)\n */\n');
+    fs.writeFileSync(path.join(hooks, 'activity-logger.js'), '// my own logger\n');
+    const go = (extra) => {
+      const r = spawnSync(process.execPath, [updater, 'refresh', tmp, '--no-cli'].concat(extra || []), { encoding: 'utf8', timeout: 60000 });
+      try {
+        return JSON.parse(r.stdout);
+      } catch (e) {
+        return { status: 'unparsable: ' + (r.stderr || r.stdout).slice(0, 80), actions: [] };
+      }
+    };
+    const act = (res, f) => (res.actions.find((a) => a.file === f) || {}).action;
+    const dry = go(['--dry-run']);
+    check(dry.status === 'dry run' && act(dry, '.claude/hooks/guard.js') === 'updated', 'update refresh --dry-run lists guard.js as updated');
+    check(fs.readFileSync(path.join(hooks, 'guard.js'), 'utf8').includes('older version'), 'update refresh --dry-run leaves guard.js as it was');
+    const res = go();
+    const fresh = (f) => fs.readFileSync(path.join(SKILL_DIR, 'assets', 'hooks', f), 'utf8');
+    check(res.status === 'done' && fs.readFileSync(path.join(hooks, 'guard.js'), 'utf8') === fresh('guard.js'), 'update refresh replaces the scaffold-made guard.js');
+    check(act(res, '.claude/hooks/activity-logger.js') === 'generated' && fs.readFileSync(path.join(hooks, 'activity-logger.js'), 'utf8') === '// my own logger\n' && fs.existsSync(path.join(hooks, 'activity-logger.generated.js')), 'update refresh keeps a rewritten hook and writes .generated beside it');
+    const again = go();
+    const changed = again.actions.filter((a) => a.action !== 'unchanged' && a.file !== '.claude/hooks/activity-logger.js');
+    check(changed.length === 0, 'second update refresh changes nothing' + (changed.length ? ' (' + changed.map((a) => a.file + ':' + a.action).join(', ') + ')' : ''));
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-update-bare-'));
+    const none = spawnSync(process.execPath, [updater, 'refresh', bare, '--no-cli'], { encoding: 'utf8', timeout: 30000 });
+    check(/not scaffolded/.test(none.stdout), 'update refresh on an unscaffolded folder says so and writes nothing');
+    fs.rmSync(bare, { recursive: true, force: true });
+  } finally {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    } catch (e) {
+      // Temp cleanup is best effort.
+    }
+  }
+  return { rows, fails };
+}
+
 // One plugin, several manifests (Copilot Agent Plugins 1.0, Claude Code, marketplace catalogs); they must agree.
 function testManifests() {
   const root = path.resolve(SKILL_DIR, '..', '..');
@@ -458,6 +508,7 @@ function selfTest() {
     testTemplates(),
     testSkillSpec(),
     testSkillParity(),
+    testUpdateRefresh(),
     testManifests(),
   ];
   return finish(parts);

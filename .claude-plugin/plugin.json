@@ -1,8 +1,8 @@
 {
   "name": "ai-kittle",
-  "description": "Agent skills for Claude Code and GitHub Copilot. agent-scaffold sets a repo up for AI agents: instructions (tech-stack, design-notes, requirements), guard hooks (deny secrets and force-push, ask on deletes), frontend/backend and code-quality skills, a git-reconciler sub-agent, and CLAUDE.md/AGENTS.md. code-quality runs the repo's lint, format, typecheck, test and build gates and reviews changes against a checklist. agent-tools installs and checks Playwright CLI (browser automation), Context7 CLI (current library docs) and Caveman (short replies) for the agent.",
+  "description": "Agent skills for Claude Code and GitHub Copilot. agent-scaffold sets a repo up for AI agents: instructions (tech-stack, design-notes, requirements), guard hooks (deny secrets and force-push, ask on deletes), frontend/backend and code-quality skills, a git-reconciler sub-agent, and CLAUDE.md/AGENTS.md. code-quality runs the repo's lint, format, typecheck, test and build gates and reviews changes against a checklist. agent-tools installs and checks Playwright CLI (browser automation), Context7 CLI (current library docs) and Caveman (short replies) for the agent. update updates the plugin in Claude Code and Copilot CLI and refreshes a project's guard files.",
   "version": "0.9.0",
   "author": { "name": "James Tomes Platino" },
   "license": "MIT",
-  "keywords": ["scaffold", "hooks", "guard", "code-quality", "copilot-cli", "claude-code", "agents", "playwright", "context7", "caveman"]
+  "keywords": ["scaffold", "hooks", "guard", "code-quality", "copilot-cli", "claude-code", "agents", "playwright", "context7", "caveman", "update"]
 }
