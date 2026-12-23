@@ -28,7 +28,7 @@ Agent skill present: `.claude/skills/playwright-cli/` (Claude layout) or `.agent
    playwright-cli --help
    ```
 
-2. The workspace and a browser, from the project folder. This creates a `.playwright/` folder, adds it to `.gitignore` and downloads the browser if it is missing:
+2. The workspace and a browser, from the project folder. This creates a `.playwright/` folder, adds the output folder `.playwright-cli/` to `.gitignore` and downloads the browser if it is missing:
 
    ```bash
    playwright-cli install
@@ -46,8 +46,10 @@ Agent skill present: `.claude/skills/playwright-cli/` (Claude layout) or `.agent
    | Agent | Command | Writes |
    | --- | --- | --- |
    | Claude Code | `playwright-cli install --skills` | `.claude/skills/playwright-cli/` |
-   | Copilot CLI | `playwright-cli install --skills=agents` | `.agents/skills/playwright-cli/` |
-   | Both | run both commands | both folders |
+   | Copilot CLI, Cursor CLI, Antigravity CLI (`agy`), Codex CLI | `playwright-cli install --skills=agents` | `.agents/skills/playwright-cli/` |
+   | Claude Code and any other | run both commands | both folders |
+
+   The four agents in the second row share that folder: run the command once.
 
    Add `-g` to install the skill for your user account instead of this project (`~/.claude/skills` or `~/.agents/skills`).
 
@@ -76,7 +78,7 @@ Example prompt for the agent: *"Use playwright-cli to open http://localhost:3000
 | `close`, `close-all`, `kill-all` | Stop browsers |
 | `-s=<name> <command>` | Use a named session, so two jobs do not share one browser |
 
-Options for `open`: `--headed` (show the window), `--browser=chrome|firefox|webkit|msedge`, `--mobile` or `--device="iPhone 15"`, `--persistent` or `--profile=./my-profile` (keep cookies between runs). Settings file: `.playwright/cli.config.json` in the project; `playwright-cli config-print` shows the merged settings.
+Options for `open`: `--headed` (show the window), `--browser=chrome|firefox|webkit|msedge`, `--mobile` or `--device="iPhone 15"`, `--persistent` or `--profile=./my-profile` (keep cookies between runs). Settings file: `.playwright/cli.config.json` in the project; `playwright-cli config-print` shows the merged settings while a browser is open.
 
 ## Remove
 

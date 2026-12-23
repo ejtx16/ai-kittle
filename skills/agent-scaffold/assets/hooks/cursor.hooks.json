@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      { "command": "node .claude/hooks/prompt-guard.js --cursor", "timeout": 5 }
+    ],
+    "beforeShellExecution": [
+      { "command": "node .claude/hooks/guard.js --cursor", "timeout": 10 }
+    ],
+    "beforeMCPExecution": [
+      { "command": "node .claude/hooks/guard.js --cursor", "timeout": 10 }
+    ],
+    "preToolUse": [
+      { "command": "node .claude/hooks/guard.js --cursor", "timeout": 10 }
+    ],
+    "postToolUse": [
+      { "command": "node .claude/hooks/activity-logger.js --cursor", "timeout": 5 }
+    ]
+  }
+}

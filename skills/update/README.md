@@ -1,40 +1,30 @@
 # update
 
-**In one sentence:** it updates the ai-kittle plugin in Claude Code and GitHub Copilot CLI for you, then brings the safety guard in your project up to date.
+**In one sentence:** it updates the ai-kittle plugin in Claude Code and Copilot CLI, then updates the safety guard in your project.
 
-## Why you need it
+Want to update your *other* plugins? Use [update-plugins](../update-plugins/README.md).
 
-A plugin does not update itself. When a new version comes out (for example a stronger safety guard), your computer keeps the old copy until you update it. Doing that by hand means several commands per tool, and one more per project for Claude Code. This skill does all of it and tells you, in plain words, what changed.
+## Why there are two steps
 
-## What it does for you
+- **The plugin** is on your computer. It does not update itself.
+- **The guard** is copied into each project. Updating the plugin does not change those copies, so you refresh each project once.
 
-1. **Checks your computer** for what the plugin needs (Node.js, npm, git, Claude Code or Copilot CLI, and on Windows Git Bash and the PowerShell script policy) and tells you how to fix anything missing, with steps for Windows, Mac, Linux or WSL.
-2. **Checks** which tools you have (Claude Code, Copilot CLI or both), where the plugin is installed, which version you have and which is the newest.
-3. **Updates** every install: each Claude Code project that has the plugin, and Copilot CLI.
-4. **Tells you to restart** the tool, because a running session keeps the old version.
-5. **Refreshes your project** after the restart: copies the new guard hooks into the project and adds new safety rules to `.claude/settings.json`. It shows you the list of files first and waits for your yes. Rules you added yourself are kept, and a hook file you changed yourself is never replaced: the new version is saved next to it as `.generated` so you can compare.
+## How to update
 
-It only touches this plugin. It never updates or removes other plugins, and it never commits or pushes.
+1. Type `/ai-kittle:update`. It updates every copy on this computer and shows the old and new version.
+2. Restart: `/reload-plugins` in Claude Code, or `/exit` and `copilot` again.
+3. In each project you set up, type `/ai-kittle:update refresh`. It lists the files that would change and waits for your yes.
+4. Commit the changed files so your team gets them. **Using Codex?** Type `/hooks` there and approve the changed hooks. Until then the guard is off in Codex.
 
-## How to start it
+| You want to | Type | Or ask |
+| --- | --- | --- |
+| Update the plugin | `/ai-kittle:update` | "Update the ai-kittle plugin." |
+| Update one tool only | `/ai-kittle:update claude` or `copilot` | "Update it in Copilot." |
+| See versions, change nothing | `/ai-kittle:update check` | "Is my plugin up to date?" |
+| Update the guard in this project | `/ai-kittle:update refresh` | "Refresh the guard in this project." |
+| Check your computer | `/ai-kittle:update doctor` | "What do I need to install?" |
 
-### Option 1: just ask (works in Claude Code and Copilot CLI)
-
-- "Update the ai-kittle plugin."
-- "Is my plugin up to date?"
-- "Refresh the guard in this project." (after an update and a restart)
-
-### Option 2: type the command
-
-| You want to | Type |
-| --- | --- |
-| Check your computer has everything the plugin needs | `/ai-kittle:update doctor` |
-| Check versions, change nothing | `/ai-kittle:update check` |
-| Update Claude Code and Copilot CLI | `/ai-kittle:update` |
-| Update one tool only | `/ai-kittle:update claude` or `/ai-kittle:update copilot` |
-| After the restart: refresh this project | `/ai-kittle:update refresh` |
-
-## A typical run
+## Example
 
 ```text
 You:    /ai-kittle:update
@@ -45,12 +35,29 @@ You:    (restart) /ai-kittle:update refresh
 AI:     These files would change: .claude/hooks/guard.js (new version),
         .claude/settings.json (new rules added, yours kept). Update them?
 You:    yes
-AI:     Done. Commit the .claude/ and .github/ changes so your team gets them.
+AI:     Done. Commit the changes so your team gets them.
 ```
+
+## What a refresh changes
+
+- The guard scripts, the guard rules in `.claude/settings.json`, and the hook files and copies of every AI tool the project is set up for.
+- Your own rules stay. If you changed a guard script yourself, it is kept, and the new one is saved beside it as `.generated`.
+- It never commits or pushes.
+
+**Refresh older projects.** In a project with `"type": "module"` in `package.json` (every new Vite app), older guards crash and block nothing. A refresh with a version that has the fix adds `.claude/hooks/package.json`, which solves it. To check, look for that file or run `/ai-kittle:verify-setup scaffold`.
+
+## What the computer check covers
+
+`/ai-kittle:update doctor` works on Windows, Mac, Linux and WSL, and changes nothing. It checks:
+
+- Node.js 18 or newer, npm, git, and your git name and email
+- the AI tools you have, and whether Codex on Windows is new enough for the guard
+- on Windows: Git Bash and the PowerShell script policy
+- GitHub CLI (optional) and access to GitHub
 
 ## Doing it by hand
 
-The skill runs these for you. If you prefer to type them yourself:
+Copies older than 0.9.0 have no `update` skill. Run these once, then restart.
 
 ```bash
 # Claude Code, inside each project that has the plugin

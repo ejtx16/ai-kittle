@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /*
  * agent-scaffold guard.js
- * PreToolUse (Claude Code) / preToolUse (GitHub Copilot CLI) permission guard.
+ * Permission guard that runs before every tool call in Claude Code, GitHub Copilot CLI, Cursor CLI,
+ * Antigravity CLI (agy) and OpenAI Codex CLI. One policy, one script; a flag picks the answer format.
  *
  * Policy: block what destroys work or leaks secrets, flag what is risky, let normal work and repo setup run.
  *   deny  - reading, printing or overwriting secrets: existing .env* files, keys, credentials, secret env vars,
@@ -18,11 +19,17 @@
  *           values; deleting build output (node_modules, dist, .next, lockfiles, ...)
  *
  * Input:  hook payload JSON on stdin
- *         Claude:  { tool_name, tool_input, cwd }
- *         Copilot: { toolName, toolArgs, cwd }   (pass --copilot to force this output shape; toolArgs may be a JSON string)
- * Output: decision JSON in the calling tool shape. No output means allow.
- * Failure policy: any internal error exits 0 with no output so a bug here can never
- * break a session. Copilot deny also exits 2 (spec: exit 2 on preToolUse = deny).
+ *         Claude (no flag): { tool_name, tool_input, cwd }
+ *         --copilot:        { toolName, toolArgs, cwd }   (toolArgs may be a JSON string)
+ *         --cursor:         beforeShellExecution { command, cwd }, beforeMCPExecution { tool_name, tool_input, mcp_server_name },
+ *                           preToolUse { tool_name, tool_input, cwd }
+ *         --agy:            { toolCall: { name, args }, cwd }
+ *         --codex:          the Claude shape; file edits arrive as an apply_patch patch in tool_input.command
+ * Output: decision JSON in the calling tool shape. No output means allow (--agy prints an explicit allow).
+ * Codex, and Cursor for anything but shell and MCP calls, cannot show a prompt from a hook, so "ask" becomes "deny"
+ * there, with a reason that sends the agent back to the user.
+ * Failure policy: any internal error allows the call so a bug here can never break a session.
+ * Copilot and Cursor deny also exit 2 (their documented exit code for deny).
  */
 'use strict';
 
@@ -30,7 +37,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const FORCE_COPILOT = process.argv.includes('--copilot');
+const HOST = ['copilot', 'cursor', 'agy', 'codex'].find((h) => process.argv.includes('--' + h)) || '';
 
 // ---------------------------------------------------------------- secret files
 
@@ -489,9 +496,11 @@ const AWS_DESTRUCTIVE = /\b(delete|remove|terminate|destroy|purge|deregister|rev
 // ---------------------------------------------------------------- tool classes
 
 const SHELL_TOOL = /^(bash|powershell|shell|execute|cmd|terminal|run_terminal_cmd|run_in_terminal|execute_command|run_command)$/i;
-const READ_TOOL = /^(read|view|grep|search|cat|read_file|open_file|notebookread)$/i;
-const CREATE_TOOL = /^(write|create|create_file|write_file)$/i;
-const WRITE_TOOL = /^(write|edit|multiedit|notebookedit|create|create_file|edit_file|write_file|str_replace|str_replace_editor|replace_string_in_file|insert_edit_into_file|apply_patch)$/i;
+const READ_TOOL = /^(read|view|grep|search|cat|read_file|view_file|grep_search|open_file|notebookread)$/i;
+const CREATE_TOOL = /^(write|create|create_file|write_file|write_to_file)$/i;
+const DELETE_TOOL = /^(delete|delete_file|remove_file)$/i;
+const PATCH_FILE = /^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$/;
+const WRITE_TOOL = /^(write|edit|multiedit|notebookedit|create|create_file|edit_file|write_file|write_to_file|replace_file_content|str_replace|str_replace_editor|replace_string_in_file|insert_edit_into_file|apply_patch)$/i;
 
 function pick(obj, keys) {
   for (const k of keys) {
@@ -501,9 +510,17 @@ function pick(obj, keys) {
 }
 
 function normalize(payload) {
-  const copilot = FORCE_COPILOT || (payload.toolName !== undefined && payload.tool_name === undefined);
-  const tool = String(payload.tool_name || payload.toolName || '');
-  let raw = payload.tool_input !== undefined ? payload.tool_input : payload.toolArgs;
+  const call = payload.toolCall && typeof payload.toolCall === 'object' ? payload.toolCall : null;
+  const host = HOST || (call ? 'agy' : payload.toolName !== undefined && payload.tool_name === undefined ? 'copilot' : 'claude');
+  const event = String(payload.hook_event_name || payload.hookEventName || '');
+  let tool = String((call && call.name) || payload.tool_name || payload.toolName || '');
+  let raw = [call && call.args, payload.tool_input, payload.toolArgs, payload.toolInput].find((x) => x !== undefined && x !== null);
+  // Cursor names the shell command and the MCP server on the event itself.
+  if (event === 'beforeShellExecution') {
+    tool = 'Shell';
+    raw = { command: payload.command };
+  } else if (event === 'beforeMCPExecution') tool = 'mcp__' + (payload.mcp_server_name || '') + '__' + tool;
+  else if (/^MCP:/.test(tool)) tool = 'mcp__' + tool.slice(4);
   if (typeof raw === 'string') {
     try {
       const parsed = JSON.parse(raw);
@@ -512,21 +529,29 @@ function normalize(payload) {
       // A plain string argument: kept as is.
     }
   }
-  const args = raw && typeof raw === 'object' ? raw : {};
+  let args = raw && typeof raw === 'object' ? raw : {};
+  // Antigravity calls most MCP tools through one tool that names the real one in its arguments.
+  if (tool === 'call_mcp_tool') {
+    tool = 'mcp__' + (args.ServerName || '') + '__' + (args.ToolName || '');
+    raw = args = args.Arguments && typeof args.Arguments === 'object' ? args.Arguments : {};
+  } else if (/^mcp_[^_]/.test(tool)) tool = tool.replace(/^mcp_/, 'mcp__');
   let blob = '';
   try {
     blob = typeof raw === 'string' ? raw : JSON.stringify(raw || {});
   } catch (e) {
     blob = '';
   }
-  let content = pick(args, ['content', 'new_string', 'newString', 'new_str', 'text', 'file_text', 'data', 'code', 'new_source', 'patch', 'input']);
+  let content = pick(args, ['content', 'new_string', 'newString', 'new_str', 'text', 'file_text', 'data', 'code', 'new_source', 'patch', 'input', 'contents', 'Content', 'Replacement', 'CodeContent', 'ReplacementContent']);
   if (Array.isArray(args.edits)) content += ' ' + JSON.stringify(args.edits);
+  const roots = payload.workspace_roots || payload.workspacePaths || [];
   return {
-    copilot,
+    host,
+    grok: host === 'cursor' && payload.toolName !== undefined,
+    event,
     tool,
-    cwd: typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.cwd(),
-    command: pick(args, ['command', 'cmd', 'script', 'commandLine']) || (typeof raw === 'string' ? raw : ''),
-    filePath: pick(args, ['file_path', 'filePath', 'path', 'notebook_path', 'target_file', 'file', 'target']),
+    cwd: [args.working_directory, payload.cwd, roots[0]].find((d) => typeof d === 'string' && d) || process.cwd(),
+    command: pick(args, ['command', 'cmd', 'script', 'commandLine', 'CommandLine']) || (typeof raw === 'string' ? raw : ''),
+    filePath: pick(args, ['file_path', 'filePath', 'path', 'notebook_path', 'target_file', 'file', 'target', 'Path', 'AbsolutePath', 'TargetFile']),
     content,
     blob,
   };
@@ -597,8 +622,31 @@ function decideShell(n) {
   return null;
 }
 
+// An apply_patch patch: one check per file it adds, updates, moves or deletes. Only added lines count as content.
+function decidePatch(n, patch) {
+  const files = [];
+  for (const line of patch.split(/\r?\n/)) {
+    const m = PATCH_FILE.exec(line);
+    if (m) files.push({ op: m[1], path: m[2], added: [] });
+    else if (files.length && line[0] === '+') files[files.length - 1].added.push(line.slice(1));
+  }
+  let ask = null;
+  for (const f of files) {
+    const res = f.op === 'Delete File'
+      ? analyzeDelete(['rm', f.path], n.cwd)
+      : decideFile({ tool: f.op === 'Update File' ? 'edit' : 'create', filePath: f.path, content: f.added.join('\n'), cwd: n.cwd });
+    if (res && res[0] === 'deny') return res;
+    if (res && !ask) ask = res;
+  }
+  return ask;
+}
+
 function decide(n) {
   const { tool, command, filePath, blob } = n;
+
+  const patch = /^apply_?patch$/i.test(tool) ? [command, n.content].find((t) => /^\*\*\* (Add|Update|Delete) File: /m.test(t)) : '';
+  if (patch) return decidePatch(n, patch);
+  if (DELETE_TOOL.test(tool) && filePath) return analyzeDelete(['rm', filePath], n.cwd);
 
   if (AWS_MCP.test(tool)) {
     if (AWS_DESTRUCTIVE.test(blob)) return ['ask', 'Potentially destructive AWS operation via ' + tool + ': ' + blob.slice(0, 200)];
@@ -622,8 +670,40 @@ function decide(n) {
   return null;
 }
 
-function emit(copilot, decision, reason) {
-  if (copilot) {
+// A hook of these tools cannot make the tool prompt the user: every Codex hook, and Cursor's generic preToolUse.
+function cannotAsk(n) {
+  return n.host === 'codex' || (n.host === 'cursor' && !/^before(Shell|MCP)Execution$/.test(n.event));
+}
+
+function allow() {
+  if (HOST === 'agy') process.stdout.write('{"decision":"allow"}');
+  process.exit(0);
+}
+
+function emit(n, decision, reason) {
+  if (decision === 'ask' && cannotAsk(n)) {
+    // Cursor sends the same shell or MCP call to its own event too, and the prompt comes from there.
+    // The payload with toolName is Grok Build reading .cursor/hooks.json: it has no prompt, so it is denied like the rest.
+    if (n.host === 'cursor' && !n.grok && (SHELL_TOOL.test(n.tool) || /^mcp__/.test(n.tool))) return allow();
+    decision = 'deny';
+    reason += n.host === 'cursor' && !n.grok && DELETE_TOOL.test(n.tool)
+      ? ' No prompt is possible for this tool: delete it with a terminal command (rm <file>) and the user is asked.'
+      : ' Needs the user: this tool cannot prompt from a hook, so it is blocked. Say what you want to do and why, and let the user do it.';
+  }
+  if (n.host === 'agy') {
+    process.stdout.write(JSON.stringify({ decision, reason }));
+    process.exit(0);
+  }
+  if (n.host === 'cursor') {
+    const out = { permission: decision, user_message: reason, agent_message: reason };
+    process.stdout.write(JSON.stringify(n.grok ? { decision, reason } : out));
+    if (decision === 'deny') {
+      process.stderr.write(reason);
+      process.exit(2);
+    }
+    process.exit(0);
+  }
+  if (n.host === 'copilot') {
     process.stdout.write(JSON.stringify({ permissionDecision: decision, permissionDecisionReason: reason }));
     if (decision === 'deny') {
       process.stderr.write(reason);
@@ -646,21 +726,21 @@ function main(raw) {
   try {
     payload = JSON.parse(raw || '{}');
   } catch (e) {
-    process.exit(0);
+    allow();
   }
   try {
     const n = normalize(payload || {});
     const result = decide(n);
-    if (!result) process.exit(0);
-    emit(n.copilot, result[0], result[1]);
+    if (!result) allow();
+    emit(n, result[0], result[1]);
   } catch (e) {
-    process.exit(0);
+    allow();
   }
 }
 
 let raw = '';
-const timer = setTimeout(() => process.exit(0), 4000);
+const timer = setTimeout(allow, 4000);
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (c) => { raw += c; });
 process.stdin.on('end', () => { clearTimeout(timer); main(raw); });
-process.stdin.on('error', () => process.exit(0));
+process.stdin.on('error', allow);

@@ -1,6 +1,6 @@
 ---
 name: update
-description: Update the ai-kittle plugin in Claude Code and GitHub Copilot CLI in one go, explained for beginners - checks the computer first (Node.js, npm, git, Claude Code or Copilot CLI, Git Bash and PowerShell policy on Windows; Windows, macOS, Linux, WSL), checks which tools and installs are on this computer, compares them with the latest version, refreshes the plugin catalog, updates every install, then (after a restart) brings a project's guard hooks and Copilot copies up to date. Use whenever the user says "update the plugin", "update ai-kittle", "upgrade", "get the latest version", "is my plugin up to date", "what version do I have", "the new guard is not working in my project", "refresh the hooks", "check my computer", "what do I need to install", "is my setup ok", "running scripts is disabled", or pastes an "already registered" or outdated-version message - even if they only name one of the two tools.
+description: Update the ai-kittle plugin in Claude Code and GitHub Copilot CLI in one go, explained for beginners - checks the computer first (Node.js, npm, git, Claude Code or Copilot CLI, Git Bash and PowerShell policy on Windows; Windows, macOS, Linux, WSL), checks which tools and installs are on this computer, compares them with the latest version, refreshes the plugin catalog, updates every install, then (after a restart) brings a project's guard hooks, rules and skill copies up to date for every AI tool set up there (Claude Code, Copilot, Cursor, Antigravity, Codex). Use whenever the user says "update the plugin", "update ai-kittle", "upgrade", "get the latest version", "is my plugin up to date", "what version do I have", "the new guard is not working in my project", "refresh the hooks", "check my computer", "what do I need to install", "is my setup ok", "running scripts is disabled", or pastes an "already registered" or outdated-version message - even if they only name one of the two tools.
 ---
 
 # update
@@ -63,7 +63,7 @@ node "$U" refresh . --dry-run
 
 - `status: restart needed`: this session still runs the old copy. Repeat the Step 3 instructions and stop.
 - `status: not scaffolded`: nothing to refresh; offer the agent-scaffold skill instead.
-- Otherwise list `actions[]` in plain words: `updated` (replaced with the new version), `merged` (new rules added to `.claude/settings.json`, the user's own rules kept), `generated` (the user changed this file, so the new version is saved beside it as `.generated` for them to compare), `unchanged`.
+- Otherwise list `actions[]` in plain words: `updated` (replaced with the new version), `merged` (new rules or hook wiring added to a settings file, the user's own entries kept), `written` (was missing), `overwritten` (a copy of a rule or skill renewed from `.claude/`), `generated` (the user changed this file, so the new version is saved beside it as `.generated` for them to compare), `unchanged`.
 
 Ask once: "Update these files?" On yes:
 
@@ -71,7 +71,7 @@ Ask once: "Update these files?" On yes:
 node "$U" refresh .
 ```
 
-Then give the two `next` steps: restart the tool in this folder, and commit the changed `.claude/` and `.github/` files so teammates get them.
+It covers every AI tool the project was set up for (`tools`). Then give every `next` step in plain words. Do not leave out the Codex one: until the user approves the changed hooks with `/hooks`, Codex runs without the guard.
 
 ## When something fails
 
@@ -79,13 +79,13 @@ Then give the two `next` steps: restart the tool in this folder, and commit the 
 | --- | --- |
 | `not recognized`, `command not found`, `ENOENT` | The tool is not installed or the terminal was opened before it was. Close and reopen the terminal. |
 | `already registered` | Not a problem: the catalog is already added. The update still ran. |
-| `not found in marketplace`, `Marketplace ... not found` | The catalog was removed. Add it again with the install command in the README, Step 3. |
+| `not found in marketplace`, `Marketplace ... not found` | The catalog was removed. Add it again with the install command in the README, "Quick start". |
 | `EACCES`, `permission denied` | Close every `claude` and `copilot` window, then run the update again. |
 | network, `ETIMEDOUT`, `ENOTFOUND` | No internet connection. Try again when online. |
 | `project folder no longer exists` | That project was moved or deleted; nothing to do. |
 
 ## Rules
 
-- Update only this plugin. Never update, remove or reinstall other plugins or the CLIs themselves.
+- Update only this plugin. Never update, remove or reinstall other plugins or the CLIs themselves; for other plugins, use the `update-plugins` skill.
 - Never edit files in a project before the user says yes to the refresh preview.
 - Do not commit or push.

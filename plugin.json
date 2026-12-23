@@ -1,9 +1,9 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ai-kittle",
-  "version": "0.9.0",
-  "description": "Agent skills for Claude Code and GitHub Copilot. agent-scaffold sets a repo up for AI agents (instructions, guard hooks, frontend/backend and code-quality skills, git-reconciler sub-agent, CLAUDE.md/AGENTS.md). code-quality runs the repo's quality gates and reviews changes against a checklist. agent-tools installs and checks Playwright CLI, Context7 CLI and Caveman for the agent. update updates the plugin in both tools and refreshes a project's guard files.",
+  "version": "0.10.0",
+  "description": "Agent skills for Claude Code and GitHub Copilot. agent-scaffold sets a repo up for Claude Code, Copilot CLI, Cursor CLI, Antigravity CLI and Codex CLI (instructions, guard hooks, frontend/backend and code-quality skills, git-reconciler sub-agent, CLAUDE.md/AGENTS.md). code-quality runs the repo's quality gates and reviews changes against a checklist. agent-tools installs and checks Playwright CLI, Context7 CLI and Caveman for the agent. update updates the plugin in both tools and refreshes a project's guard files. update-plugins updates every other installed plugin and the helper CLIs. verify-setup tests that the helpers and the scaffold work.",
   "author": { "name": "James Tomes Platino" },
   "license": "MIT",
-  "keywords": ["scaffold", "hooks", "guard", "code-quality", "copilot-cli", "claude-code", "agents", "playwright", "context7", "caveman", "update"]
+  "keywords": ["scaffold", "hooks", "guard", "code-quality", "copilot-cli", "claude-code", "cursor", "antigravity", "codex", "agents", "playwright", "context7", "caveman", "update"]
 }

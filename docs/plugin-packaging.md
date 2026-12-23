@@ -1,27 +1,34 @@
 # How this plugin is packaged
 
-For people who maintain this plugin. If you only want to use it, read the main [README](../README.md) instead.
-
-This page explains which file does what, and what to do when you change something. The skills do not read this page when they run.
+For people who change or release this plugin. Only want to use it? Read the [README](../README.md).
 
 ## The short version
 
 - One repository holds **two plugins at once**: one for Claude Code and one for GitHub Copilot.
 - They **share** the `skills/` folder. Everything else has its own copy for each tool.
 - Each tool only reads its own files and ignores the other tool's files.
+- There is no plugin for Cursor CLI, Antigravity CLI or Codex CLI. `agent-scaffold` runs in Claude Code or Copilot CLI and writes the files those three need into the project.
+
+## Release in five steps
+
+1. Make the change and try it: `claude --plugin-dir .` or `copilot --plugin-dir .`.
+2. Raise the version in all three files (see [The version](#the-version)).
+3. Run `node skills/agent-scaffold/scripts/verify.js --self` and `claude plugin validate .`. Both must pass.
+4. Commit, push and merge into the default branch.
+5. Check that the repository people install from (`repo` in `brand.json`) has the new version. A release that exists only in another copy of the repository does not reach them.
 
 ## What each file is for
 
 | File or folder | Read by | What it is |
 | --- | --- | --- |
-| `skills/<name>/SKILL.md` | Both | The skills (`agent-scaffold`, `code-quality`, `agent-tools`, `update`). Written once, used by both tools; their scripts sit beside them in `scripts/` |
+| `skills/<name>/SKILL.md` | Both | The skills (`agent-scaffold`, `code-quality`, `agent-tools`, `update`, `update-plugins`, `verify-setup`). Written once, used by both tools; their scripts sit beside them in `scripts/` |
 | `.claude-plugin/plugin.json` | Claude Code | The plugin's ID card (name, version, author) |
 | `.claude-plugin/marketplace.json` | Claude Code | The catalog that lists this plugin so people can install it |
 | `agents/git-reconciler.md` | Claude Code | The sub-agent |
 | `plugin.json` (at the root) | Copilot | The plugin's ID card |
 | `.github/plugin/marketplace.json` | Copilot | The catalog |
 | `com.github.copilot/agents/git-reconciler.agent.md` | Copilot | The sub-agent |
-| `brand.json`, `scripts/rebrand.js` | Neither | Renames the plugin (see the README, "Rebrand it") |
+| `brand.json`, `scripts/rebrand.js` | Neither | Renames the plugin (see the README, "Use your own name") |
 
 Two words used above:
 
@@ -68,7 +75,25 @@ node skills/agent-scaffold/scripts/verify.js --self
 claude plugin validate .
 ```
 
-Both must pass. `verify.js --self` runs the guard's allow, ask and deny cases, the hook scripts, every template, the Agent Skills spec on every skill (and on the `.github/skills` copies a scaffold run makes), the update skill's refresh step, the computer check (`doctor.js`) and the manifests. Then raise the version, commit and push.
+Both must pass. `verify.js --self` tests:
+
+- the guard: about 150 allow, ask and deny cases, in the format of all five tools
+- the other hook scripts, and that all of them run in an ES module project
+- every template, and the Agent Skills spec on every skill
+- a scaffold run for each tool, and the refresh step of the update skill
+- the computer check (`doctor.js`) and the manifests
+
+To run only some parts, name them: `verify.js --self guard,tools`. A wrong name lists the parts. You can run different parts at the same time in separate terminals.
+
+## Add or change a tool in the scaffold
+
+| Part | Where |
+| --- | --- |
+| What each tool gets: hook wiring, sub-agent, rule and skill copies | The `TOOLS` table at the top of `skills/agent-scaffold/scripts/scaffold.js`. `verify.js` and the update skill read it too |
+| How the guard answers each tool | `skills/agent-scaffold/assets/hooks/guard.js` |
+| The file formats, and what was tested | `skills/agent-scaffold/references/other-cli-formats.md` |
+
+Keep `skills/agent-scaffold/assets/hooks/package.json`. It is copied beside the guard and marks the scripts as CommonJS. Without it they crash in a project with `"type": "module"`, and a crashed guard allows everything.
 
 ## Useful commands
 

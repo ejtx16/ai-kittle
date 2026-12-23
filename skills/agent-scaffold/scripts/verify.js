@@ -3,8 +3,8 @@
  * agent-scaffold verify.js
  * Fixture-driven checks for the guard hooks and generated files.
  *
- *   node verify.js --self      test the bundled hook scripts, templates and plugin manifests
- *   node verify.js <repo>      test an installed repo (.claude/hooks, settings, copilot hooks, .github/skills copies, targets)
+ *   node verify.js --self [part,...]  test the bundled hook scripts, templates and plugin manifests (no part = all)
+ *   node verify.js <repo>             test an installed repo: hook scripts, and per tool its hook wiring, rule, skill and sub-agent copies
  *
  * Exit 1 when any check fails.
  */
@@ -14,7 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { validateSkill } = require('./scaffold.js');
+const { TOOLS, installedTools, scaffoldedTools, validateSkill } = require('./scaffold.js');
 
 const SKILL_DIR = path.resolve(__dirname, '..');
 const ASSETS_HOOKS = path.join(SKILL_DIR, 'assets', 'hooks');
@@ -33,6 +33,10 @@ const NPM_TOKEN = 'npm_' + FAKE;
 const AWS_KEY = 'AKIA' + 'Z7QW3RTY5UIO9PLK';
 const PASSWORD_LINE = 'pass' + "word: 'Sup3r" + "Secret!'";
 const DB_URL = 'mongodb+srv://' + ['admin', 'Xk92hdLq7'].join(':') + '@' + 'cluster0.ab12c.mongodb.net/prod';
+const CURSOR = (hook_event_name, rest) => ({ host: 'cursor', payload: Object.assign({ hook_event_name, cursor_version: '2026.12.15' }, rest) });
+const AGY = (name, args) => ({ host: 'agy', payload: { hookEventName: 'PreToolUse', toolCall: { name, args } } });
+const CODEX = (tool_name, command) => ({ host: 'codex', payload: { hook_event_name: 'PreToolUse', tool_name, tool_input: { command } } });
+const PATCH = (...lines) => ['*** Begin Patch'].concat(lines, '*** End Patch').join('\n');
 const FIXTURES = [
   // Secrets: reading, printing, overwriting
   { name: 'claude: cat .env', payload: B('cat .env'), expect: 'deny' },
@@ -165,6 +169,38 @@ const FIXTURES = [
   { name: 'copilot: view README', copilot: true, payload: { toolName: 'view', toolArgs: { path: 'README.md' } }, expect: 'allow', exit: 0 },
   { name: 'copilot: unknown tool with .env arg', copilot: true, payload: { toolName: 'someTool', toolArgs: { target_file: 'src/.env.local' } }, expect: 'deny', exit: 2 },
   { name: 'copilot: auto-detect shape without flag', payload: { toolName: 'bash', toolArgs: { command: 'rm -rf src' } }, expect: 'deny', exit: 2 },
+  // Cursor payload shapes: a prompt works on the shell and MCP events only; deny exits 2
+  { name: 'cursor: shell git push --force', ...CURSOR('beforeShellExecution', { command: 'git push --force' }), expect: 'deny', exit: 2 },
+  { name: 'cursor: shell rm file', ...CURSOR('beforeShellExecution', { command: 'rm tmp.txt' }), expect: 'ask' },
+  { name: 'cursor: shell npm install', ...CURSOR('beforeShellExecution', { command: 'npm install' }), expect: 'allow' },
+  { name: 'cursor: preToolUse leaves a shell ask to its event', ...CURSOR('preToolUse', { tool_name: 'Shell', tool_input: { command: 'rm tmp.txt' } }), expect: 'allow' },
+  { name: 'cursor: preToolUse Read .env', ...CURSOR('preToolUse', { tool_name: 'Read', tool_input: { file_path: '.env' } }), expect: 'deny', exit: 2 },
+  { name: 'cursor: preToolUse Write src file', ...CURSOR('preToolUse', { tool_name: 'Write', tool_input: { file_path: 'src/a.ts', content: 'export {};' } }), expect: 'allow' },
+  { name: 'cursor: preToolUse Delete file (cannot ask)', ...CURSOR('preToolUse', { tool_name: 'Delete', tool_input: { file_path: 'tmp.txt' } }), expect: 'deny', exit: 2 },
+  { name: 'cursor: preToolUse Delete build log', ...CURSOR('preToolUse', { tool_name: 'Delete', tool_input: { file_path: 'npm-debug.log' } }), expect: 'allow' },
+  { name: 'cursor: MCP drop-database', ...CURSOR('beforeMCPExecution', { tool_name: 'drop-database', tool_input: '{"database":"app"}', mcp_server_name: 'mongodb' }), expect: 'deny', exit: 2 },
+  { name: 'cursor: MCP delete-many', ...CURSOR('beforeMCPExecution', { tool_name: 'delete-many', tool_input: '{"filter":{}}', mcp_server_name: 'mongodb' }), expect: 'ask' },
+  { name: 'cursor: Grok Build payload rm file (cannot ask)', host: 'cursor', payload: { hookEventName: 'PreToolUse', toolName: 'Shell', toolInput: { command: 'rm tmp.txt' } }, expect: 'deny', exit: 2 },
+  // Antigravity payload shape: every answer is explicit, allow included
+  { name: 'agy: run_command git push --force', ...AGY('run_command', { CommandLine: 'git push --force' }), expect: 'deny' },
+  { name: 'agy: run_command rm file', ...AGY('run_command', { CommandLine: 'rm tmp.txt' }), expect: 'ask' },
+  { name: 'agy: run_command npm install', ...AGY('run_command', { CommandLine: 'npm install' }), expect: 'allow' },
+  { name: 'agy: read_file .env', ...AGY('read_file', { Path: '.env' }), expect: 'deny' },
+  { name: 'agy: write_file new source file', ...AGY('write_file', { Path: 'src/a.ts', Content: 'export {};' }), expect: 'allow' },
+  { name: 'agy: write_file with a GitHub token', ...AGY('write_file', { Path: 'a.js', Content: 'const t = "' + GH_TOKEN + '";' }), expect: 'deny' },
+  { name: 'agy: edit_file with a password literal', ...AGY('edit_file', { Path: 'seed.js', Target: 'x', Replacement: PASSWORD_LINE }), expect: 'ask' },
+  { name: 'agy: call_mcp_tool drop-database', ...AGY('call_mcp_tool', { ServerName: 'mongodb', ToolName: 'drop-database', Arguments: { database: 'app' } }), expect: 'deny' },
+  { name: 'agy: malformed json', host: 'agy', raw: 'not json at all', expect: 'allow' },
+  // Codex: the Claude shape, file edits as an apply_patch patch, and no prompt, so ask becomes deny
+  { name: 'codex: git push --force', ...CODEX('Bash', 'git push --force'), expect: 'deny' },
+  { name: 'codex: rm file (cannot ask)', ...CODEX('Bash', 'rm tmp.txt'), expect: 'deny' },
+  { name: 'codex: npm install', ...CODEX('Bash', 'npm install'), expect: 'allow' },
+  { name: 'codex: patch adds a file', ...CODEX('apply_patch', PATCH('*** Add File: src/a.ts', '+export {};')), expect: 'allow' },
+  { name: 'codex: patch changes .env', ...CODEX('apply_patch', PATCH('*** Update File: .env', '@@', '-A=1', '+A=2')), expect: 'deny' },
+  { name: 'codex: patch deletes package.json', ...CODEX('apply_patch', PATCH('*** Add File: ok.ts', '+1', '*** Delete File: package.json')), expect: 'deny' },
+  { name: 'codex: patch deletes a file (cannot ask)', ...CODEX('apply_patch', PATCH('*** Delete File: tmp.txt')), expect: 'deny' },
+  { name: 'codex: patch adds a GitHub token', ...CODEX('apply_patch', PATCH('*** Add File: a.js', '+const t = "' + GH_TOKEN + '";')), expect: 'deny' },
+  { name: 'codex: patch that removes a token', ...CODEX('apply_patch', PATCH('*** Update File: a.js', '@@', '-const t = "' + GH_TOKEN + '";', '+const t = process.env.GH_TOKEN;')), expect: 'allow' },
   { name: 'malformed json', raw: 'not json at all', expect: 'allow', exit: 0 },
   { name: 'empty stdin', raw: '', expect: 'allow', exit: 0 },
 ];
@@ -186,15 +222,17 @@ function makeFixtureRepo() {
 }
 
 function runGuard(guardPath, fx, cwd) {
-  const argv = [guardPath].concat(fx.copilot ? ['--copilot'] : []);
+  const host = fx.copilot ? 'copilot' : fx.host;
+  const argv = [guardPath].concat(host ? ['--' + host] : []);
   const input = fx.raw !== undefined ? fx.raw : JSON.stringify(Object.assign({ cwd }, fx.payload));
   const r = spawnSync(process.execPath, argv, { input, encoding: 'utf8', timeout: 10000 });
-  let decision = 'allow';
+  // Antigravity must always get an answer; for the other tools silence means allow.
+  let decision = host === 'agy' ? 'no answer' : 'allow';
   const out = (r.stdout || '').trim();
   if (out) {
     try {
       const j = JSON.parse(out);
-      decision = (j.hookSpecificOutput && j.hookSpecificOutput.permissionDecision) || j.permissionDecision || 'allow';
+      decision = (j.hookSpecificOutput && j.hookSpecificOutput.permissionDecision) || j.permissionDecision || j.permission || j.decision || 'allow';
     } catch (e) {
       decision = 'unparseable:' + out.slice(0, 40);
     }
@@ -237,6 +275,18 @@ function testPromptGuard(p) {
   }
   if (!okG) fails++;
   rows.push((okG ? 'PASS' : 'FAIL') + '  prompt-guard copilot additionalContext json');
+  const texts = { cursor: (s) => JSON.parse(s).additional_context, agy: (s) => JSON.parse(s).injectSteps[0].systemMessage.systemMessage, codex: (s) => (/^\s*\{/.test(s) ? '' : s) };
+  for (const host of Object.keys(texts)) {
+    const r = spawnSync(process.execPath, [p, '--' + host], { input: '{}', encoding: 'utf8', timeout: 10000 });
+    let ok = false;
+    try {
+      ok = r.status === 0 && /AGENT GUARD ACTIVE/.test(texts[host](r.stdout));
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) fails++;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  prompt-guard ' + host + ' context format');
+  }
   return { rows, fails };
 }
 
@@ -244,7 +294,7 @@ function testLogger(p) {
   const rows = [];
   let fails = 0;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-scaffold-'));
-  const run = (payload) => spawnSync(process.execPath, [p], { input: JSON.stringify(Object.assign({ cwd: tmp }, payload)), encoding: 'utf8', timeout: 10000 });
+  const run = (payload, flag) => spawnSync(process.execPath, [p].concat(flag || []), { input: JSON.stringify(Object.assign({ cwd: tmp }, payload)), encoding: 'utf8', timeout: 10000 });
   run({ tool_name: 'Edit', tool_input: { file_path: 'src/a.js' } });
   run({ tool_name: 'Bash', tool_input: { command: 'git status' } });
   run({ toolName: 'bash', toolArgs: { command: 'npm install foo' } });
@@ -258,6 +308,29 @@ function testLogger(p) {
   if (!okG) fails++;
   rows.push((okC ? 'PASS' : 'FAIL') + '  activity-logger claude (logs Edit, skips git status)');
   rows.push((okG ? 'PASS' : 'FAIL') + '  activity-logger copilot');
+  const log = (host) => {
+    try {
+      return fs.readFileSync(path.join(tmp, 'docs', 'activity-log', host + '-activity.md'), 'utf8');
+    } catch (e) {
+      return '';
+    }
+  };
+  run({ hook_event_name: 'postToolUse', cursor_version: '1', tool_name: 'Write', tool_input: { file_path: 'src/c.ts' } }, '--cursor');
+  const agy = run({ toolCall: { name: 'run_command', args: { CommandLine: 'npm install bar' } } }, '--agy');
+  run({ tool_name: 'apply_patch', tool_input: { command: PATCH('*** Add File: src/x.ts', '+1', '*** Delete File: old.ts') } }, '--codex');
+  // Cursor also runs the hooks in .claude/settings.json; with its own wiring present that second call must log nothing.
+  fs.mkdirSync(path.join(tmp, '.cursor'));
+  fs.writeFileSync(path.join(tmp, '.cursor', 'hooks.json'), '{}');
+  run({ cursor_version: '1', tool_name: 'Write', tool_input: { file_path: 'src/twice.ts' } });
+  const more = [
+    [/src\/c\.ts/.test(log('cursor')) && !/twice/.test(log('cursor') + log('claude')), 'activity-logger cursor (one line per edit)'],
+    [/npm install bar/.test(log('agy')) && agy.stdout === '{}', 'activity-logger agy (and answers {})'],
+    [/src\/x\.ts, old\.ts/.test(log('codex')), 'activity-logger codex (files of a patch)'],
+  ];
+  for (const [ok, label] of more) {
+    if (!ok) fails++;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + label);
+  }
   try {
     fs.rmSync(tmp, { recursive: true, force: true });
   } catch (e) {
@@ -374,6 +447,122 @@ function testSkillParity() {
   return { rows, fails };
 }
 
+// The scaffold for each tool alone and for all five: every file the tool reads is there, a re-run changes nothing,
+// a tool added later joins the first, and the user's own hooks in a shared wiring file survive.
+function testAllTools() {
+  const rows = [];
+  let fails = 0;
+  const check = (ok, label) => {
+    if (!ok) fails++;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + label);
+  };
+  const go = (...args) => spawnSync(process.execPath, [path.join(__dirname, 'scaffold.js')].concat(args), { encoding: 'utf8', timeout: 30000 });
+  const changed = (r) => {
+    try {
+      return JSON.parse(r.stdout).filter((x) => x.action !== 'unchanged').map((x) => x.target + ':' + x.action);
+    } catch (e) {
+      return ['unparsable'];
+    }
+  };
+  const tmps = [];
+  const project = () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-scaffold-tools-'));
+    tmps.push(tmp);
+    fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 'five', type: 'module', dependencies: { react: '18' } }));
+    return tmp;
+  };
+  try {
+    for (const tools of ['cursor', 'agy', 'codex', 'all']) {
+      const tmp = project();
+      const ids = tools === 'all' ? Object.keys(TOOLS) : [tools];
+      const r = go('init', tmp, '--tools', tools);
+      const problems = toolRows(tmp, ids).filter((x) => !x[0]).map((x) => x[1]);
+      check(r.status === 0 && !problems.length, '--tools ' + tools + ': every file is in place' + (problems.length ? ' (' + problems.join(' | ') + ')' : ''));
+      check(installedTools(tmp).join() === ids.join(), '--tools ' + tools + ': wires the guard for exactly those tools');
+      // The project is "type": "module" (every new Vite app is): the hook scripts must still run there.
+      const hook = (f, input) => spawnSync(process.execPath, [path.join(tmp, '.claude', 'hooks', f)], { cwd: tmp, input: JSON.stringify(input), encoding: 'utf8', timeout: 10000 });
+      const ran = [hook('guard.js', B('git push --force')), hook('prompt-guard.js', {}), hook('activity-logger.js', {})];
+      check(ran.every((x) => x.status === 0) && /"deny"/.test(ran[0].stdout), '--tools ' + tools + ': the hooks run in an ES module project');
+      const again = changed(go('init', tmp, '--tools', tools)).concat(changed(go('mirror', tmp)));
+      check(!again.length, '--tools ' + tools + ': a second run changes nothing' + (again.length ? ' (' + again.join(', ') + ')' : ''));
+      check(go('validate', tmp).status === 0, '--tools ' + tools + ': skill copies meet the Agent Skills spec');
+    }
+    const own = project();
+    const user = {
+      cursor: { version: 1, hooks: { afterFileEdit: [{ command: 'npm run format' }], preToolUse: [{ command: 'node mine.js' }] } },
+      codex: { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node mine.js' }] }] } },
+      agy: { mine: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'node mine.js' }] }] } },
+    };
+    const file = (id) => path.join(own, TOOLS[id].wiring);
+    for (const id of Object.keys(user)) {
+      fs.mkdirSync(path.dirname(file(id)), { recursive: true });
+      fs.writeFileSync(file(id), JSON.stringify(user[id]));
+    }
+    go('hooks', own, '--tools', 'cursor,agy,codex');
+    for (const id of Object.keys(user)) {
+      const text = fs.readFileSync(file(id), 'utf8');
+      check(text.includes('mine.js') && text.includes('.claude/hooks/guard.js') && (id !== 'cursor' || text.includes('npm run format')), id + ': the guard is added beside the user\'s own hooks');
+    }
+    fs.writeFileSync(file('codex'), '{ broken');
+    go('hooks', own, '--tools', 'codex');
+    check(fs.readFileSync(file('codex'), 'utf8') === '{ broken' && fs.existsSync(path.join(own, '.codex', 'hooks.generated.json')), 'codex: a broken hooks file is left alone and the wiring saved beside it');
+    const typo = project();
+    const bad = go('init', typo, '--tools', 'claude,cursro');
+    check(bad.status === 1 && /cursro/.test(bad.stderr) && !fs.existsSync(path.join(typo, 'AGENTS.md')), 'a misspelled tool name is an error and writes nothing');
+  } finally {
+    for (const t of tmps) {
+      try {
+        fs.rmSync(t, { recursive: true, force: true });
+      } catch (e) {
+        // Temp cleanup is best effort.
+      }
+    }
+  }
+  return { rows, fails };
+}
+
+// What each scaffolded tool needs in the repo, as [ok, label] rows.
+function toolRows(root, ids) {
+  const out = [];
+  const read = (f) => {
+    try {
+      return fs.readFileSync(path.join(root, f), 'utf8');
+    } catch (e) {
+      return '';
+    }
+  };
+  const names = (dir) => {
+    try {
+      return fs.readdirSync(path.join(root, dir)).sort();
+    } catch (e) {
+      return [];
+    }
+  };
+  const rules = names('.claude/rules').filter((f) => /\.md$/.test(f) && !/\.generated\.md$/.test(f)).map((f) => f.slice(0, -3));
+  const skills = ['code-quality', 'frontend-skills', 'backend-skills', 'frontend-design', 'backend-design'].filter((n) => read('.claude/skills/' + n + '/SKILL.md'));
+  for (const id of ids) {
+    const t = TOOLS[id];
+    let wired = false;
+    try {
+      const j = JSON.parse(read(t.wiring));
+      const group = id === 'agy' ? j['agent-guard'] : j.hooks;
+      const flag = id === 'claude' ? '' : ' --' + id;
+      wired = JSON.stringify(group.PreToolUse || group.preToolUse).includes('.claude/hooks/guard.js' + flag);
+      if (id === 'claude') wired = wired && j.permissions.deny.some((x) => /\.env/.test(x));
+      if (id === 'cursor') wired = wired && ['beforeShellExecution', 'beforeMCPExecution'].every((e) => JSON.stringify(group[e]).includes('guard.js'));
+    } catch (e) {
+      wired = false;
+    }
+    out.push([wired, t.label + ': ' + t.wiring + ' wires guard.js' + (id === 'claude' ? ' and denies .env' : '')]);
+    out.push([!!read(t.agent), t.label + ': sub-agent ' + t.agent]);
+    const missing = [];
+    if (t.rules) missing.push(...rules.map(t.rules).filter((f) => !read(f)));
+    if (t.skills) missing.push(...skills.map((n) => t.skills + '/' + n + '/SKILL.md').filter((f) => !read(f)));
+    if (t.rules || t.skills) out.push([!missing.length, t.label + ': copies of the rules and skills' + (missing.length ? ' (missing: ' + missing.join(', ') + '; run: scaffold.js mirror .)' : '')]);
+  }
+  return out;
+}
+
 // Every skill this plugin ships or writes must meet the Agent Skills spec that Copilot applies:
 // the plugin's own skills, the starters, and each skill template once filled.
 function testSkillSpec() {
@@ -420,10 +609,15 @@ function testUpdateRefresh() {
   if (!fs.existsSync(updater)) return { rows: ['SKIP  update skill not found next to agent-scaffold'], fails: 0 };
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-update-'));
   try {
-    spawnSync(process.execPath, [path.join(__dirname, 'scaffold.js'), 'init', tmp, '--tools', 'both'], { encoding: 'utf8', timeout: 30000 });
+    spawnSync(process.execPath, [path.join(__dirname, 'scaffold.js'), 'init', tmp, '--tools', 'all'], { encoding: 'utf8', timeout: 30000 });
     const hooks = path.join(tmp, '.claude', 'hooks');
     fs.writeFileSync(path.join(hooks, 'guard.js'), '/*\n * agent-scaffold guard.js (an older version)\n */\n');
     fs.writeFileSync(path.join(hooks, 'activity-logger.js'), '// my own logger\n');
+    // An old Cursor wiring with a hook of the user's own, a lost Codex wiring and a stale Antigravity rule copy.
+    fs.writeFileSync(path.join(tmp, '.cursor', 'hooks.json'), JSON.stringify({ version: 1, hooks: { stop: [{ command: 'node mine.js' }], beforeShellExecution: [{ command: 'node .claude/hooks/guard.js' }] } }));
+    fs.rmSync(path.join(tmp, '.codex', 'hooks.json'));
+    fs.rmSync(path.join(hooks, 'package.json'));
+    fs.appendFileSync(path.join(tmp, '.agents', 'rules', 'tech-stack.md'), 'stale\n');
     const go = (extra) => {
       const r = spawnSync(process.execPath, [updater, 'refresh', tmp, '--no-cli'].concat(extra || []), { encoding: 'utf8', timeout: 60000 });
       try {
@@ -440,6 +634,10 @@ function testUpdateRefresh() {
     const fresh = (f) => fs.readFileSync(path.join(SKILL_DIR, 'assets', 'hooks', f), 'utf8');
     check(res.status === 'done' && fs.readFileSync(path.join(hooks, 'guard.js'), 'utf8') === fresh('guard.js'), 'update refresh replaces the scaffold-made guard.js');
     check(act(res, '.claude/hooks/activity-logger.js') === 'generated' && fs.readFileSync(path.join(hooks, 'activity-logger.js'), 'utf8') === '// my own logger\n' && fs.existsSync(path.join(hooks, 'activity-logger.generated.js')), 'update refresh keeps a rewritten hook and writes .generated beside it');
+    const cursor = fs.readFileSync(path.join(tmp, '.cursor', 'hooks.json'), 'utf8');
+    check(act(res, '.cursor/hooks.json') === 'merged' && cursor.includes('mine.js') && !/guard\.js"/.test(cursor), 'update refresh replaces the old Cursor wiring and keeps the user\'s hook');
+    check(act(res, '.codex/hooks.json') === 'written' && act(res, '.claude/hooks/package.json') === 'written' && res.next.some((n) => n.includes('/hooks')), 'update refresh restores a lost Codex wiring and says to approve it');
+    check(act(res, '.agents/rules/tech-stack.md') === 'overwritten' && res.tools.length === 5, 'update refresh renews the rule and skill copies of every tool');
     const again = go();
     const changed = again.actions.filter((a) => a.action !== 'unchanged' && a.file !== '.claude/hooks/activity-logger.js');
     check(changed.length === 0, 'second update refresh changes nothing' + (changed.length ? ' (' + changed.map((a) => a.file + ':' + a.action).join(', ') + ')' : ''));
@@ -447,6 +645,117 @@ function testUpdateRefresh() {
     const none = spawnSync(process.execPath, [updater, 'refresh', bare, '--no-cli'], { encoding: 'utf8', timeout: 30000 });
     check(/not scaffolded/.test(none.stdout), 'update refresh on an unscaffolded folder says so and writes nothing');
     fs.rmSync(bare, { recursive: true, force: true });
+  } finally {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    } catch (e) {
+      // Temp cleanup is best effort.
+    }
+  }
+  return { rows, fails };
+}
+
+// The update-plugins script against fake CLIs on PATH: it updates what is installed, leaves synced plugins and
+// failed marketplaces alone, honours --only, and reports the versions it reads back.
+function testUpdatePlugins() {
+  const rows = [];
+  let fails = 0;
+  const check = (ok, label) => {
+    if (!ok) fails++;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + label);
+  };
+  const script = path.resolve(SKILL_DIR, '..', 'update-plugins', 'scripts', 'update-plugins.js');
+  if (!fs.existsSync(script)) return { rows: ['SKIP  update-plugins skill not found next to agent-scaffold'], fails: 0 };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-plugins-'));
+  const log = path.join(tmp, 'calls.log');
+  const fake = path.join(tmp, 'fake.js');
+  fs.writeFileSync(fake, `
+const fs = require('fs');
+const log = ${JSON.stringify(log)};
+const a = process.argv.slice(2);
+const line = a.join(' ');
+fs.appendFileSync(log, line + '\\n');
+const done = fs.readFileSync(log, 'utf8');
+const v = (cmd) => (done.includes(cmd) ? '2.0.0' : '1.0.0');
+if (line === 'claude plugin list --json') console.log(JSON.stringify([
+  { id: 'one@good', version: v('claude plugin update one@good'), scope: 'user' },
+  { id: 'two@bad', version: '1.0.0', scope: 'user' },
+  { id: 'three@synced', version: '1.0.0', scope: 'synced' }]));
+else if (line === 'copilot plugin list --json') console.log(JSON.stringify([
+  { name: 'four', marketplace: 'good', version: '1.0.0', source: 'installed' },
+  { name: 'built', marketplace: '', version: '1.0.0', source: 'builtin' }]));
+else if (line === 'codex plugin marketplace list') console.log('openai-bundled\\tx\\nmine\\ty');
+else if (line.startsWith('npm ls')) console.log(JSON.stringify({ dependencies: { ctx7: { version: v('npm install -g ctx7@latest') } } }));
+else if (line.startsWith('npm view')) console.log('2.0.0');
+else if (line === 'claude plugin marketplace update bad') { console.error('no such host'); process.exit(1); }
+else console.log('ok');
+`);
+  for (const c of ['claude', 'copilot', 'codex', 'npm']) {
+    if (process.platform === 'win32') fs.writeFileSync(path.join(tmp, c + '.cmd'), '@"' + process.execPath + '" "' + fake + '" ' + c + ' %*\r\n');
+    else fs.writeFileSync(path.join(tmp, c), '#!/bin/sh\nexec "' + process.execPath + '" "' + fake + '" ' + c + ' "$@"\n', { mode: 0o755 });
+  }
+  const env = Object.assign({}, process.env);
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
+  env[key] = tmp + path.delimiter + env[key];
+  const go = (args) => {
+    fs.writeFileSync(log, '');
+    const r = spawnSync(process.execPath, [script].concat(args), { encoding: 'utf8', timeout: 60000, env });
+    try {
+      return Object.assign(JSON.parse(r.stdout), { calls: fs.readFileSync(log, 'utf8') });
+    } catch (e) {
+      return { rows: [], calls: '', tools: [], code: r.status };
+    }
+  };
+  try {
+    const c = go(['check']);
+    check(c.tools.length === 4 && !/ (update|upgrade|install) /.test(c.calls), 'update-plugins check lists every tool and changes nothing');
+    const u = go(['update']);
+    const st = (n) => (u.rows.find((r) => r.name === n) || {}).status;
+    check(st('one@good') === 'updated' && st('ctx7') === 'updated' && st('four@good') === 'already the latest' && st('mine') === 'refreshed', 'update-plugins reports the versions it reads back');
+    check(st('two@bad') === 'failed' && !u.calls.includes('plugin update two@bad'), 'update-plugins does not update from a marketplace that failed to refresh');
+    check(st('three@synced') === 'skipped' && !u.calls.includes('update three@synced') && !st('built') && !st('openai-bundled'), 'update-plugins leaves synced and built-in plugins alone');
+    const o = go(['update', '--only', 'four,nope']);
+    check(o.rows.length === 1 && o.rows[0].name === 'four@good' && o.notFound.join() === 'nope', 'update-plugins --only updates just that plugin and names what is not installed');
+    check(go(['update', '--tools', 'cursor']).code === 1, 'update-plugins refuses a tool it does not cover');
+  } finally {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    } catch (e) {
+      // Temp cleanup is best effort.
+    }
+  }
+  return { rows, fails };
+}
+
+// The verify-setup script on a project: says "not set up" in a bare folder, and in a scaffolded one with a missing
+// file reports the failure and the notes that are still drafts.
+function testVerifySetup() {
+  const rows = [];
+  let fails = 0;
+  const check = (ok, label) => {
+    if (!ok) fails++;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + label);
+  };
+  const script = path.resolve(SKILL_DIR, '..', 'verify-setup', 'scripts', 'verify-setup.js');
+  if (!fs.existsSync(script)) return { rows: ['SKIP  verify-setup skill not found next to agent-scaffold'], fails: 0 };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-verify-'));
+  const go = () => {
+    const r = spawnSync(process.execPath, [script, tmp, '--only', 'scaffold'], { encoding: 'utf8', timeout: 120000 });
+    try {
+      return JSON.parse(r.stdout);
+    } catch (e) {
+      return { parts: { scaffold: [] } };
+    }
+  };
+  try {
+    const bare = go();
+    check(bare.working === true && (bare.parts.scaffold[0] || {}).status === 'info', 'verify-setup calls a bare folder not set up, not broken');
+    spawnSync(process.execPath, [path.join(__dirname, 'scaffold.js'), 'init', tmp, '--tools', 'both'], { encoding: 'utf8', timeout: 30000 });
+    fs.rmSync(path.join(tmp, '.claude', 'hooks', 'activity-logger.js'));
+    const res = go();
+    const st = (n) => (res.parts.scaffold.find((c) => c.name.includes(n)) || {}).status;
+    check(res.working === false && st('activity-logger.js') === 'fail', 'verify-setup reports a missing scaffold file as broken');
+    check(st('Project notes complete') === 'warn', 'verify-setup reports draft notes');
   } finally {
     try {
       fs.rmSync(tmp, { recursive: true, force: true });
@@ -528,20 +837,29 @@ function testManifests() {
   return { rows, fails };
 }
 
-function selfTest() {
-  const parts = [
-    testGuard(path.join(ASSETS_HOOKS, 'guard.js')),
-    testPromptGuard(path.join(ASSETS_HOOKS, 'prompt-guard.js')),
-    testLogger(path.join(ASSETS_HOOKS, 'activity-logger.js')),
-    testJson([path.join(ASSETS_HOOKS, 'claude.settings.fragment.json'), path.join(ASSETS_HOOKS, 'copilot.hooks.json')]),
-    testTemplates(),
-    testSkillSpec(),
-    testSkillParity(),
-    testUpdateRefresh(),
-    testDoctor(),
-    testManifests(),
-  ];
-  return finish(parts);
+function selfTest(only) {
+  const parts = {
+    guard: () => testGuard(path.join(ASSETS_HOOKS, 'guard.js')),
+    prompt: () => testPromptGuard(path.join(ASSETS_HOOKS, 'prompt-guard.js')),
+    logger: () => testLogger(path.join(ASSETS_HOOKS, 'activity-logger.js')),
+    json: () => testJson(fs.readdirSync(ASSETS_HOOKS).filter((f) => f.endsWith('.json')).map((f) => path.join(ASSETS_HOOKS, f))),
+    templates: testTemplates,
+    spec: testSkillSpec,
+    parity: testSkillParity,
+    tools: testAllTools,
+    refresh: testUpdateRefresh,
+    plugins: testUpdatePlugins,
+    setup: testVerifySetup,
+    doctor: testDoctor,
+    manifests: testManifests,
+  };
+  const names = only ? only.split(',') : Object.keys(parts);
+  const bad = names.filter((n) => !parts[n]);
+  if (bad.length) {
+    process.stderr.write('unknown part: ' + bad.join(', ') + '. Parts: ' + Object.keys(parts).join(', ') + '\n');
+    process.exit(1);
+  }
+  return finish(names.map((n) => parts[n]()));
 }
 
 function repoTest(repo) {
@@ -554,49 +872,28 @@ function repoTest(repo) {
     if (!ok) fails++;
     rows.push((ok ? 'PASS' : 'FAIL') + '  exists: ' + f);
   }
-  const settingsPath = path.join(root, '.claude', 'settings.json');
-  const copilotPath = path.join(root, '.github', 'hooks', 'agent-guard.json');
-  if (fs.existsSync(settingsPath)) {
-    let ok = false;
-    try {
-      const s = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-      ok = !!(s.hooks && s.hooks.PreToolUse && JSON.stringify(s.hooks.PreToolUse).includes('guard.js') && s.permissions && Array.isArray(s.permissions.deny) && s.permissions.deny.some((x) => /\.env/.test(x)));
-    } catch (e) {
-      ok = false;
-    }
+  const ids = scaffoldedTools(root);
+  if (!ids.length) {
+    fails++;
+    rows.push('FAIL  no AI tool runs the guard: none of ' + Object.keys(TOOLS).map((id) => TOOLS[id].wiring).join(', ') + ' calls it');
+  }
+  for (const [ok, label] of toolRows(root, ids)) {
     if (!ok) fails++;
-    rows.push((ok ? 'PASS' : 'FAIL') + '  .claude/settings.json wires guard.js and denies .env');
-  } else rows.push('SKIP  .claude/settings.json not present (copilot-only scaffold?)');
-  if (fs.existsSync(copilotPath)) {
-    let ok = false;
-    try {
-      const c = JSON.parse(fs.readFileSync(copilotPath, 'utf8'));
-      ok = !!(c.hooks && c.hooks.preToolUse && JSON.stringify(c.hooks.preToolUse).includes('guard.js'));
-    } catch (e) {
-      ok = false;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + label);
+  }
+  for (const id of Object.keys(TOOLS)) if (!ids.includes(id)) rows.push('SKIP  ' + TOOLS[id].label + ' is not set up here');
+  // Every skill copy, scaffold-made or not, must load: Copilot and VS Code skip a skill with a bad name silently.
+  for (const dir of new Set(ids.map((id) => TOOLS[id].skills).filter(Boolean))) {
+    const base = path.join(root, dir);
+    if (!fs.existsSync(base)) continue;
+    for (const n of fs.readdirSync(base).sort()) {
+      const f = path.join(base, n, 'SKILL.md');
+      if (!fs.existsSync(f)) continue;
+      const pr = validateSkill(fs.readFileSync(f, 'utf8'), n);
+      if (pr.length) fails++;
+      rows.push((pr.length ? 'FAIL' : 'PASS') + '  ' + dir + '/' + n + '/SKILL.md meets the Agent Skills spec' + (pr.length ? ' (' + pr.join('; ') + ')' : ''));
     }
-    if (!ok) fails++;
-    rows.push((ok ? 'PASS' : 'FAIL') + '  .github/hooks/agent-guard.json wires guard.js');
-    // Copilot target: each scaffold skill in .claude/skills needs its .github/skills copy.
-    const skillNames = ['code-quality', 'frontend-skills', 'backend-skills', 'frontend-design', 'backend-design'];
-    for (const n of skillNames) {
-      if (!fs.existsSync(path.join(root, '.claude', 'skills', n, 'SKILL.md'))) continue;
-      const ok = fs.existsSync(path.join(root, '.github', 'skills', n, 'SKILL.md'));
-      if (!ok) fails++;
-      rows.push((ok ? 'PASS' : 'FAIL') + '  Copilot copy of skill ' + n + ': .github/skills/' + n + '/SKILL.md' + (ok ? '' : ' (run: scaffold.js mirror .)'));
-    }
-    // Every Copilot skill, scaffold-made or not, must load: Copilot and VS Code skip a skill with a bad name silently.
-    const ghSkills = path.join(root, '.github', 'skills');
-    if (fs.existsSync(ghSkills)) {
-      for (const n of fs.readdirSync(ghSkills).sort()) {
-        const f = path.join(ghSkills, n, 'SKILL.md');
-        if (!fs.existsSync(f)) continue;
-        const pr = validateSkill(fs.readFileSync(f, 'utf8'), n);
-        if (pr.length) fails++;
-        rows.push((pr.length ? 'FAIL' : 'PASS') + '  .github/skills/' + n + '/SKILL.md meets the Agent Skills spec' + (pr.length ? ' (' + pr.join('; ') + ')' : ''));
-      }
-    }
-  } else rows.push('SKIP  .github/hooks/agent-guard.json not present (claude-only scaffold?)');
+  }
   const parts = [{ rows, fails }];
   const guard = path.join(root, '.claude', 'hooks', 'guard.js');
   if (fs.existsSync(guard)) parts.push(testGuard(guard));
@@ -636,5 +933,5 @@ if (!arg) {
   process.stderr.write('usage: verify.js --self | verify.js <repo>\n');
   process.exit(1);
 }
-if (arg === '--self') selfTest();
+if (arg === '--self') selfTest(process.argv[3]);
 else repoTest(arg);

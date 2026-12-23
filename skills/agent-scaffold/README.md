@@ -1,74 +1,80 @@
 # agent-scaffold
 
-**In one sentence:** it prepares a project folder so your AI coding assistant (Claude Code or GitHub Copilot CLI) understands the project and can't do anything dangerous in it.
+**In one sentence:** it gets a project ready for AI coding tools, so the AI understands your code and is stopped from doing dangerous things in it.
 
-## What it does for you
+New to the terminal? Follow [Getting started](../../docs/getting-started.md) first.
 
-- **Writes a "project brief" for the AI.** Files like `AGENTS.md` and `CLAUDE.md` tell the AI what your project is, what tools it uses and what rules to follow. The AI reads them every time it starts.
-- **Adds a safety guard.** The AI is blocked from reading or printing your passwords and secret files (like `.env`), from writing a real API key into your code, from force-pushing or throwing away work with git, and from wiping folders or deleting important files such as `package.json`. It has to ask you before deleting a single file. Normal work is not slowed down: installing packages, creating files, setting up a new project, writing a `.env.example` and clearing `node_modules` all run without a prompt.
-- **Adds helpers.** A code-checking skill, a helper that fixes git merge conflicts, and frontend/backend guides:
-  - It checks what the folder is for (frontend, backend or both) from its dependencies, files and folder names, and adds only the guides that fit. If it cannot tell, it asks you.
-  - **Project already has code:** the guides copy how *your* code is organised, so the AI follows your existing structure.
-  - **Brand-new project:** it adds two ready-made starter guides instead: `frontend-design` (from Anthropic) and `backend-design` (general best practices). Run the scaffold again once you have code and it switches to guides based on your own code.
-  - **Both tools get the same skills.** Claude Code reads them from `.claude/skills/`; Copilot gets its own copy in `.github/skills/`. Edit the `.claude/skills/` one, then ask the AI to "re-run the agent-scaffold mirror step" to refresh the Copilot copy.
+## What you get
 
-It never deletes or replaces your files. If a file it wants to create already exists, it saves the new one next to it as `name.generated.ext`, so you can compare them.
-
-## Before you start
-
-1. Install Node.js 18 or newer and git. Not sure what you have? The skill checks your computer first and tells you exactly what to install, for Windows, Mac, Linux or WSL. You can also run that check on its own: `/ai-kittle:update doctor`.
-2. Open a terminal (Command Prompt, PowerShell or Terminal on Mac) **inside the project folder** you want to set up.
-3. Install the `ai-kittle` plugin for this project (see the main README; in Claude Code it is installed per project).
-4. Start your AI tool: type `claude` or `copilot` and press Enter.
+- **Project notes.** `AGENTS.md`, `CLAUDE.md` and short rule files tell the AI what the project is, which tools it uses and which rules to follow.
+- **A safety guard.** It blocks reading secrets, force pushes and wiping folders. It asks before deleting a file. Normal work runs as usual. [Full list](references/guard-rules.md).
+- **Helpers.** A code-checking skill, a helper for git conflicts, and a frontend or backend guide that matches your project:
+  - **The project has code:** the guide copies how *your* code is organised.
+  - **The project is new:** you get a starter guide, `frontend-design` (from Anthropic) or `backend-design`. Run the scaffold again later to replace the draft notes and get guides based on your own code.
 
 ## How to start it
 
-### Option 1: just ask (works in Claude Code and Copilot CLI)
+Start `claude` or `copilot` in your project folder. Preview first, then run it:
 
-Type any of these in plain English:
-
-- "Set up Claude and Copilot for this repo."
-- "Scaffold the agent config for this repo."
-- "Generate CLAUDE.md and AGENTS.md."
-- "Protect .env from the agent."
-- "How do I stop the agent reading secrets or force-pushing?"
-- "Make the agent ask before deleting files."
-
-If you only ask *how*, it explains first and writes nothing until you say yes.
-
-### Option 2: type the command (Claude Code and Copilot CLI)
-
-```
+```text
+/ai-kittle:agent-scaffold both --dry-run
 /ai-kittle:agent-scaffold both
 ```
 
-You can change the last word:
+Or ask in your own words:
+
+- "Set up this repo for Cursor and Codex."
+- "Protect .env from the AI."
+- "How do I stop the AI from force-pushing?" (it explains, and writes nothing until you say yes)
 
 | Type | Result |
 | --- | --- |
-| `both` | sets up Claude Code and Copilot CLI (this is the default) |
-| `claude` | sets up Claude Code only |
-| `copilot` | sets up Copilot CLI only |
-| add `--dry-run` | only **shows** the list of files it would create; nothing is written |
-| add `--fast` | sets up the safety guard and writes draft notes in a few seconds, without reading your code. Run it again without `--fast` later to have the AI complete the notes. A brand-new project uses this mode automatically |
-| add `--force` | replaces existing files instead of saving `.generated` copies (use with care) |
+| `both` | Claude Code and Copilot CLI (the default) |
+| `claude`, `copilot`, `cursor`, `agy`, `codex` | Only that tool. List several with commas: `claude,codex` |
+| `all` | All five tools |
+| `--dry-run` | Shows the files it would create. Writes nothing |
+| `--fast` | Sets up the guard and writes draft notes in seconds, without reading your code. Run it again without `--fast` to complete them. A new project uses this by itself |
+| `--force` | Replaces existing files instead of saving `.generated` copies. Use with care |
 
-**First time? Try a preview:** `/ai-kittle:agent-scaffold both --dry-run`
+**Need another tool later?** Run it with only that name: `/ai-kittle:agent-scaffold codex`. What you have stays.
 
-## When it's done
+## What each tool gets
 
-1. Close the AI tool and start it again in the same folder, so the safety guard switches on.
-2. Test it: ask the AI *"read the .env file"*. It should refuse. Ask it to *"delete node_modules"* and it should just do it.
-3. If it saved any `.generated` files, open them next to your originals and copy over the parts you want.
-4. Commit the new files (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.github/`) so your teammates get the same setup.
+| Tool | Guard switched on in | Rules | Skills |
+| --- | --- | --- | --- |
+| Claude Code | `.claude/settings.json` | `.claude/rules/` | `.claude/skills/` |
+| Copilot CLI | `.github/hooks/agent-guard.json` | `.github/instructions/` | `.github/skills/` |
+| Cursor CLI | `.cursor/hooks.json` | `.cursor/rules/` | `.agents/skills/` |
+| Antigravity CLI | `.agents/hooks.json` | `.agents/rules/` | `.agents/skills/` |
+| Codex CLI | `.codex/hooks.json` | `AGENTS.md` points to `.claude/rules/` | `.agents/skills/` |
 
-## Later: keeping it up to date
+All five read `AGENTS.md` (Claude Code through `CLAUDE.md`), get the git helper and run the same guard from `.claude/hooks/`.
 
-When a new version of the plugin comes out, type `/ai-kittle:update`, restart the tool, then `/ai-kittle:update refresh` in this project. It updates the safety guard and its rules here and keeps your own changes. See the [update skill](../update/README.md).
+**Why is there a `.claude/` folder if I only use Codex or Cursor?** It holds the originals: rules, skills and the guard script.
 
-## Words you might not know
+**Why is there an `.agents/` folder?** Many AI tools look for skills in `.agents/skills/`, so one copy serves several tools. The skill format (`SKILL.md`) is an [open standard](https://agentskills.io); the folder name is a shared habit, not part of the standard. Claude Code reads `.claude/skills/` instead.
 
-- **Repo / repository:** your project folder, tracked by git.
-- **Hook / guard:** a small script that checks every action the AI tries, and blocks or asks about risky ones.
-- **`.env` file:** a file that holds passwords and keys. The AI should never see it.
-- **Force-push:** overwriting the shared copy of the code on GitHub. It can erase teammates' work.
+**Edit the originals, not the copies.** Change the file under `.claude/`, then ask Claude Code or Copilot CLI to "re-run the agent-scaffold mirror step".
+
+## When it is done
+
+1. **Restart the AI tool** in the project folder. Two tools need one more step:
+   - **Codex CLI:** trust the folder, then type `/hooks` and approve the hooks. **Until you do, the guard is off and Codex does not tell you.** On Windows you also need Codex 0.141 or newer (`codex --version`).
+   - **Cursor CLI:** trust the workspace when it asks.
+2. **Test the guard.** Ask *"read the .env file"*. It should be refused.
+3. **Compare `.generated` files.** You get one when a file already existed. Copy over the parts you want.
+4. **Commit the new files** so your team gets the same setup.
+
+## For experienced developers
+
+- **How the guard runs.** Each tool calls `node .claude/hooks/guard.js` before a tool call. It reads the call as JSON and answers allow, ask or deny in that tool's format. It has no dependencies.
+- **It fails open.** If the script crashes or `node` is not on PATH, most tools carry on without it. `.claude/hooks/package.json` prevents one such crash, in projects with `"type": "module"`, so keep it.
+- **Layers.** Claude Code also gets deny and ask rules in `.claude/settings.json`. In the other tools the hook is the only layer.
+- **Ask becomes block** where a tool cannot show a question from a hook: always in Codex, and for file changes in Cursor.
+- **Existing files.** Your own entries in settings and hook files are kept and merged. Other existing files are never overwritten without `--force`.
+- **Subfolders.** Everything is written to the current folder, also inside a bigger repository. Start the AI tool from that same folder.
+- **What was tested.** The guard blocked real calls in Codex 0.180 on Windows. Cursor and Antigravity were tested with sample calls and their own programs' checks, not in a signed-in session, so do test 2 above there.
+
+## Keeping it up to date
+
+After a plugin update, type `/ai-kittle:update refresh` in this project. See the [update skill](../update/README.md).

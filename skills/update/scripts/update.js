@@ -9,7 +9,8 @@
  *   node update.js check   [--tools both|claude|copilot]          doctor, plus what is installed and what is new; changes nothing
  *   node update.js update  [--tools both|claude|copilot]          refresh the catalog, update every install
  *   node update.js refresh [<repo>] [--dry-run] [--no-cli]        after a restart: copy the new guard hooks into a
- *                                                                 scaffolded project and re-mirror its Copilot skills
+ *                                                                 scaffolded project, for every AI tool set up there
+ *                                                                 (Claude Code, Copilot, Cursor, Antigravity, Codex)
  *
  * Names and versions come from this plugin's own manifests, so a rebranded copy updates itself under its new name.
  */
@@ -21,8 +22,9 @@ const { spawnSync } = require('child_process');
 
 const PLUGIN_ROOT = path.resolve(__dirname, '..', '..', '..');
 const SCAFFOLD_DIR = path.join(PLUGIN_ROOT, 'skills', 'agent-scaffold');
-const HOOK_SCRIPTS = ['guard.js', 'prompt-guard.js', 'activity-logger.js'];
+const HOOK_SCRIPTS = ['guard.js', 'prompt-guard.js', 'activity-logger.js', 'package.json'];
 const { doctor } = require(path.join(SCAFFOLD_DIR, 'scripts', 'doctor.js'));
+const { TOOLS, scaffoldedTools } = require(path.join(SCAFFOLD_DIR, 'scripts', 'scaffold.js'));
 
 function readJson(p) {
   try {
@@ -246,9 +248,7 @@ function refresh(args) {
   if (!fs.existsSync(path.join(root, '.claude', 'hooks', 'guard.js'))) {
     return { status: 'not scaffolded', root: root.replace(/\\/g, '/'), message: 'No guard here. Set the project up first with the agent-scaffold skill.' };
   }
-  const claude = fs.existsSync(path.join(root, '.claude', 'settings.json'));
-  const copilotHooks = path.join(root, '.github', 'hooks', 'agent-guard.json');
-  const copilot = fs.existsSync(copilotHooks);
+  const ids = scaffoldedTools(root);
   const write = (rel, content) => {
     const abs = path.join(root, rel);
     if (!args.dryRun) {
@@ -268,47 +268,56 @@ function refresh(args) {
       write(rel, fresh);
       actions.push({ file: rel, action: current === null ? 'written' : 'updated' });
     } else {
-      write(rel.replace(/\.js$/, '.generated.js'), fresh);
-      actions.push({ file: rel, action: 'generated', note: 'your own version was kept; compare it with ' + rel.replace(/\.js$/, '.generated.js') });
+      write(rel.replace(/\.(js|json)$/, '.generated.$1'), fresh);
+      actions.push({ file: rel, action: 'generated', note: 'your own version was kept; compare it with ' + rel.replace(/\.(js|json)$/, '.generated.$1') });
     }
   }
 
   // Copilot wiring: the scaffold's own file is replaced; a hand-made one is left alone.
-  if (copilot) {
-    const fresh = fs.readFileSync(path.join(SCAFFOLD_DIR, 'assets', 'hooks', 'copilot.hooks.json'), 'utf8');
-    const current = fs.readFileSync(copilotHooks, 'utf8');
-    if (current === fresh) actions.push({ file: '.github/hooks/agent-guard.json', action: 'unchanged' });
-    else if (current.includes('.claude/hooks/guard.js')) {
-      write('.github/hooks/agent-guard.json', fresh);
-      actions.push({ file: '.github/hooks/agent-guard.json', action: 'updated' });
-    } else actions.push({ file: '.github/hooks/agent-guard.json', action: 'skipped', note: 'not written by agent-scaffold' });
+  if (ids.includes('copilot')) {
+    const rel = TOOLS.copilot.wiring;
+    const abs = path.join(root, rel);
+    const fresh = fs.readFileSync(path.join(SCAFFOLD_DIR, 'assets', 'hooks', TOOLS.copilot.asset), 'utf8');
+    const current = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+    if (current === fresh) actions.push({ file: rel, action: 'unchanged' });
+    else if (current === null || current.includes('.claude/hooks/guard.js')) {
+      write(rel, fresh);
+      actions.push({ file: rel, action: current === null ? 'written' : 'updated' });
+    } else actions.push({ file: rel, action: 'skipped', note: 'not written by agent-scaffold' });
   }
 
-  // Claude settings: the scaffold merges its rules and hook wiring, keeping the user's own rules.
-  const scaffold = path.join(SCAFFOLD_DIR, 'scripts', 'scaffold.js');
   const flags = args.dryRun ? ['--dry-run'] : [];
-  if (claude) {
-    const r = spawnSync(process.execPath, [scaffold, 'hooks', root, '--tools', 'claude'].concat(flags), { encoding: 'utf8', timeout: 60000 });
-    const res = parseJson(r.stdout || '') || [];
-    const s = res.find((x) => x.target === '.claude/settings.json');
-    actions.push({ file: '.claude/settings.json', action: s ? s.action.replace(/^dry-run:/, '') : 'failed', note: s ? '' : lastLine(r.stderr) });
+  const scaffold = (cmd, tools) => {
+    const r = spawnSync(process.execPath, [path.join(SCAFFOLD_DIR, 'scripts', 'scaffold.js'), cmd, root, '--tools', tools.join(',')].concat(flags), { encoding: 'utf8', timeout: 60000 });
+    return { rows: parseJson(r.stdout || '') || [], err: lastLine(r.stderr) };
+  };
+  // The other wiring files also hold the user's own rules and hooks: the scaffold merges into them.
+  const merged = ids.filter((id) => id !== 'copilot');
+  if (merged.length) {
+    const res = scaffold('hooks', merged);
+    for (const id of merged) {
+      const s = res.rows.find((x) => x.target === TOOLS[id].wiring);
+      actions.push({ file: TOOLS[id].wiring, action: s ? s.action.replace(/^dry-run:/, '') : 'failed', note: s ? s.note || '' : res.err });
+    }
   }
-  // Copilot copies of rules and skills.
-  if (copilot) {
-    const r = spawnSync(process.execPath, [scaffold, 'mirror', root].concat(flags), { encoding: 'utf8', timeout: 60000 });
-    const res = parseJson(r.stdout || '') || [];
-    for (const x of res) {
+  // Copies of the rules and skills in the folders the other tools read.
+  if (ids.some((id) => TOOLS[id].rules || TOOLS[id].skills)) {
+    for (const x of scaffold('mirror', ids).rows) {
       if (x.action === 'unchanged' || x.action === 'missing') continue;
       actions.push({ file: x.target, action: x.action.replace(/^dry-run:/, '') });
     }
   }
+  const next = ['Restart your AI tools in this folder so the new hooks load.'];
+  const codexChanged = actions.some((a) => a.file === TOOLS.codex.wiring && !/^(unchanged|failed)$/.test(a.action));
+  if (codexChanged) next.push('Codex CLI: type /hooks and approve the changed hooks; until then Codex skips them.');
+  next.push('Commit the changed files (.claude/ and the folders of your other tools) so your teammates get them too.');
   return {
     status: args.dryRun ? 'dry run' : 'done',
     root: root.replace(/\\/g, '/'),
     version: p.version,
-    tools: [claude ? 'claude' : '', copilot ? 'copilot' : ''].filter(Boolean),
+    tools: ids,
     actions,
-    next: args.dryRun ? [] : ['Restart claude or copilot in this folder so the new hooks load.', 'Commit the changed files under .claude/ and .github/ so your teammates get them too.'],
+    next: args.dryRun ? [] : next,
   };
 }
 

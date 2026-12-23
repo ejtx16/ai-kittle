@@ -149,6 +149,22 @@ async function doctor(repo) {
     ? { id: 'copilot', label: 'GitHub Copilot CLI', status: 'ok', found: copilot.first }
     : { id: 'copilot', label: 'GitHub Copilot CLI', status: none ? 'fail' : 'info', found: 'not installed', need: none ? 'Claude Code or Copilot CLI' : '', why: none ? 'The plugin runs inside an AI tool.' : 'Optional: you use Claude Code.', fix: 'Run: npm install -g @github/copilot, then: copilot' });
 
+  // Other AI tools agent-tools can set helpers up for. Optional, so listed only when found.
+  const others = [
+    { id: 'cursor', label: 'Cursor CLI', cmd: 'cursor-agent' },
+    { id: 'agy', label: 'Antigravity CLI', cmd: 'agy' },
+    { id: 'codex', label: 'OpenAI Codex CLI', cmd: 'codex' },
+  ];
+  for (const o of others) {
+    const r = run(o.cmd, ['--version'], 20000);
+    if (!r.ok) continue;
+    // Tested on Windows: Codex 0.140 and older load the hooks file but never run it, so the guard would be off there.
+    const noHooks = WIN && o.id === 'codex' && !atLeast(version(r.first), [0, 141, 0]);
+    add(noHooks
+      ? { id: o.id, label: o.label, status: 'warn', found: r.first, need: '0.141 or newer', why: 'Older versions on Windows do not run hooks, so the safety guard does nothing in Codex.', fix: 'Run: npm install -g @openai/codex@latest' }
+      : { id: o.id, label: o.label, status: 'ok', found: r.first });
+  }
+
   if (WIN) {
     // Claude Code on Windows runs its shell commands and hooks through Git Bash.
     if (claude.ok) {

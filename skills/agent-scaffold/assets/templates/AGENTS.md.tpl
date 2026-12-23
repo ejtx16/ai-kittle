@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI coding agents (Claude Code, GitHub Copilot CLI) working in this repo. Canonical file; `CLAUDE.md` and `.github/copilot-instructions.md` include it.
+Guidance for AI coding agents working in this repo. Canonical file: Copilot, Cursor, Antigravity and Codex read it directly, Claude Code through `CLAUDE.md`.
 
 ## Project
 
@@ -43,6 +43,8 @@ Guidance for AI coding agents (Claude Code, GitHub Copilot CLI) working in this 
 - Always check npm/yarn install/download safe, verify via {{REGISTRY_HOST}}
 
 ## Always-apply standards
+
+Each line below names a file. If its content is not already in your context, read the file before you start.
 
 {{RULES_IMPORTS}}
 
