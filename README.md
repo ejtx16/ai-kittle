@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/images/banner.svg" alt="ai-kittle" width="720"></h1>
 
-**ai-kittle gets a project ready for AI coding tools.** It writes the notes the AI needs to understand your code, and adds a safety guard that stops the AI from leaking secrets or destroying work.
+**Ai-kittle gets a project ready for AI coding tools.** It writes the notes the AI needs to understand your code, and adds a safety guard that stops the AI from leaking secrets or destroying work.
 
 You install it in **Claude Code** or **GitHub Copilot CLI**. From there it can set up a project for five tools: Claude Code, Copilot CLI, Cursor CLI, Antigravity CLI and Codex CLI.
 
