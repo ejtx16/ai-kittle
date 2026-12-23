@@ -57,7 +57,7 @@ copilot plugin install ai-kittle@ai-kittle
 
 > **Cursor and Codex need one more step.** Cursor: trust the workspace when it asks. Codex: trust the folder, then type `/hooks` and approve the hooks. Until you do, **the guard is off in Codex, and Codex does not tell you**.
 
-## The six skills
+## The skills
 
 A skill is a task the AI can run for you. Type the command, or ask in your own words.
 
@@ -131,15 +131,16 @@ node scripts/rebrand.js --name acme-kit --owner "Acme Corp" --repo acme/acme-kit
 | `--copyright` | Copyright holder in `LICENSE` |
 | `--overview` | Link to your own overview page, or `none` to remove it |
 
-An option you leave out keeps its value from `brand.json`. Afterwards run `node skills/agent-scaffold/scripts/verify.js --self`, then commit and push.
+An option you leave out keeps its value from `brand.json`. Afterwards run `node scripts/check.js`, then commit and push.
 
 ## Work on the plugin
 
 ```bash
-claude --plugin-dir .                                    # try your local copy (or: copilot --plugin-dir .)
-node skills/agent-scaffold/scripts/verify.js --self      # run all tests
+claude --plugin-dir .                              # try your local copy (or: copilot --plugin-dir .)
+node scripts/new-skill.js my-skill "What it does"  # start a new skill
+node scripts/check.js                              # check everything, in about 20 seconds
 ```
 
-- [How the plugin is packaged](docs/plugin-packaging.md): what each file does, how to release, how to add a tool.
+- [How the plugin is packaged](docs/plugin-packaging.md): what each file does, how to release, how to add a skill or a tool.
 - [Goal](docs/goal.md): why this exists and what it should stay.
 - VS Code and the GitHub Copilot app: add this repository as a plugin marketplace under **Customize**, then install `ai-kittle`.

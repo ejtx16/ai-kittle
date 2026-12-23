@@ -106,6 +106,6 @@ if (!changed.length) {
 } else {
   console.log((args.dryRun ? 'Would change ' : 'Changed ') + changed.length + ' file(s):');
   for (const c of changed) console.log('  ' + c);
-  if (!args.dryRun) console.log('\nNow run: node skills/agent-scaffold/scripts/verify.js --self');
+  if (!args.dryRun) console.log('\nNow run: node scripts/check.js');
 }
 if (brand.name !== next.name) console.log('\nCommands are now /' + next.name + ':agent-scaffold and /' + next.name + ':code-quality; install id is ' + next.name + '@' + next.name + '.');

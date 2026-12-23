@@ -13,7 +13,7 @@ For people who change or release this plugin. Only want to use it? Read the [REA
 
 1. Make the change and try it: `claude --plugin-dir .` or `copilot --plugin-dir .`.
 2. Raise the version in all three files (see [The version](#the-version)).
-3. Run `node skills/agent-scaffold/scripts/verify.js --self` and `claude plugin validate .`. Both must pass.
+3. Run `node scripts/check.js` and `claude plugin validate .`. Both must pass.
 4. Commit, push and merge into the default branch.
 5. Check that the repository people install from (`repo` in `brand.json`) has the new version. A release that exists only in another copy of the repository does not reach them.
 
@@ -21,7 +21,7 @@ For people who change or release this plugin. Only want to use it? Read the [REA
 
 | File or folder | Read by | What it is |
 | --- | --- | --- |
-| `skills/<name>/SKILL.md` | Both | The skills (`agent-scaffold`, `code-quality`, `agent-tools`, `update`, `update-plugins`, `verify-setup`). Written once, used by both tools; their scripts sit beside them in `scripts/` |
+| `skills/<name>/SKILL.md` | Both | The skills, one folder each. Written once, used by both tools; their scripts sit beside them in `scripts/` |
 | `.claude-plugin/plugin.json` | Claude Code | The plugin's ID card (name, version, author) |
 | `.claude-plugin/marketplace.json` | Claude Code | The catalog that lists this plugin so people can install it |
 | `agents/git-reconciler.md` | Claude Code | The sub-agent |
@@ -29,6 +29,7 @@ For people who change or release this plugin. Only want to use it? Read the [REA
 | `.github/plugin/marketplace.json` | Copilot | The catalog |
 | `com.github.copilot/agents/git-reconciler.agent.md` | Copilot | The sub-agent |
 | `brand.json`, `scripts/rebrand.js` | Neither | Renames the plugin (see the README, "Use your own name") |
+| `scripts/new-skill.js`, `scripts/check.js` | Neither | Starts a new skill; checks the whole plugin |
 
 Two words used above:
 
@@ -55,7 +56,7 @@ The version is written in three places. Change all three together:
 2. `.claude-plugin/plugin.json`
 3. `.github/plugin/marketplace.json`
 
-Do not add a version to `.claude-plugin/marketplace.json`. `verify.js --self` fails when the three numbers disagree.
+Do not add a version to `.claude-plugin/marketplace.json`. `check.js` fails when the three numbers disagree.
 
 The `update` skill (`/ai-kittle:update`) compares the installed version with the `version` in the root `plugin.json` on the repository's default branch. A release only reaches people once that number is raised and merged.
 
@@ -71,11 +72,18 @@ This loads the plugin from the current folder for one session only. In Claude Co
 ## Check before you release
 
 ```bash
-node skills/agent-scaffold/scripts/verify.js --self
+node scripts/check.js
 claude plugin validate .
 ```
 
-Both must pass. `verify.js --self` tests:
+Both must pass. `check.js` takes about 20 seconds and prints only what is wrong; add `--list` to see every check. It finds skills and scripts by itself, so you never have to register a new one. It tests:
+
+- every skill has a `SKILL.md`, a `README.md` and a row in the main README, with no TODO left
+- every file that a skill, README or doc points to exists, and every script parses
+- `rebrand.js`, on a temporary copy: no trace of the old name may be left, and `brand.json` must match the manifests
+- everything in `verify.js --self`, below
+
+`verify.js --self` tests:
 
 - the guard: about 150 allow, ask and deny cases, in the format of all five tools
 - the other hook scripts, and that all of them run in an ES module project
@@ -84,6 +92,14 @@ Both must pass. `verify.js --self` tests:
 - the computer check (`doctor.js`) and the manifests
 
 To run only some parts, name them: `verify.js --self guard,tools`. A wrong name lists the parts. You can run different parts at the same time in separate terminals.
+
+## Add a skill
+
+1. `node scripts/new-skill.js my-skill "What it does"`. It writes `skills/my-skill/` and adds the row to the main README.
+2. Replace every TODO. The `description` in `SKILL.md` decides when the AI picks the skill, so use the words a user would type.
+3. `node scripts/check.js`, then try it with `claude --plugin-dir .`.
+
+Both tools find the new skill by its folder; no manifest needs a change. Raise [the version](#the-version) when you release it.
 
 ## Add or change a tool in the scaffold
 
