@@ -19,7 +19,7 @@ Teach the basics of AI coding tools with small working examples, and give teams 
 | Rules | Shorter notes, one topic each | `.claude/rules/`, with copies for the other tools |
 | Hooks | Scripts that run before or after the AI acts | The safety guard |
 | Sub-agents | A helper AI with one job | `git-reconciler`, which fixes git conflicts |
-| Skills | A task written as steps the AI follows | The six [skills](../README.md#the-six-skills) |
+| Skills | A task written as steps the AI follows | The [skills](../README.md#the-skills) |
 | Plugins | A package a team installs once | This repository |
 
 ## How we decide
@@ -42,4 +42,4 @@ Teach the basics of AI coding tools with small working examples, and give teams 
 
 - A beginner installs it in about five minutes and can say what each generated file is for.
 - A team renames it and shares it from its own repository in under an hour.
-- `node skills/agent-scaffold/scripts/verify.js --self` passes after every change.
+- `node scripts/check.js` passes after every change.
