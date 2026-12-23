@@ -1,0 +1,5 @@
+{
+  "description": "Written by agent-scaffold. The hook scripts are CommonJS; without this file they fail in a project whose package.json says \"type\": \"module\".",
+  "private": true,
+  "type": "commonjs"
+}

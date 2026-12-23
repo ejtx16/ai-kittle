@@ -7,9 +7,27 @@
 | Root instructions | `AGENTS.md`, `CLAUDE.md` (also `.claude/CLAUDE.md`), `.github/copilot-instructions.md`, `GEMINI.md` | Combined; duplicates removed; no precedence order, so avoid conflicts |
 | Includes | `@relative/path` inside `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md` | Not inside `*.instructions.md` or `GEMINI.md` |
 | Path-scoped instructions | `.github/instructions/**/*.instructions.md` | Frontmatter `applyTo: "glob,glob"`; also user-level `~/.copilot/instructions/` |
-| Skills | `.github/skills/`, `.claude/skills/`, `.agents/skills/` | Same `SKILL.md` format as Claude; one copy in `.claude/skills` serves both |
+| Skills | `.github/skills/`, `.agents/skills/`, `.claude/skills/` (searched in that order, current folder up to the repo root) | Same `SKILL.md` format as Claude. On a name clash the first found wins, so `.github/skills` shadows `.claude/skills`. The scaffold writes the source to `.claude/skills` and a generated copy to `.github/skills` (`scaffold.js mirror`) |
 | Custom agents | `.github/agents/<name>.agent.md` (also user-level `~/.copilot/agents/`) | `.claude/agents/` is read by the plugin loader too, but keep a Copilot-native file |
 | Hooks | `.github/hooks/*.json`; inline in `.github/copilot/settings.json`; user-level `~/.copilot/hooks/` | Repo hooks are version-controlled |
+
+## Skill file (Agent Skills standard)
+
+Sources: agentskills.io/specification, docs.github.com (about agent skills, cloud agent create-skills), code.visualstudio.com (agent skills reference). Checked by `scaffold.js validate`.
+
+```markdown
+---
+name: code-quality
+description: What the skill does and when to use it.
+---
+Instructions. Reference bundled files by path relative to SKILL.md, with `/` separators.
+```
+
+- Layout: `.github/skills/<name>/SKILL.md` (file name exactly `SKILL.md`); optional `scripts/`, `references/`, `assets/` beside it. Copilot finds every file in the folder.
+- `name` (required): lowercase letters, digits and hyphens; no leading, trailing or double hyphen; at most 64 characters; must match the folder name. VS Code skips a skill with an invalid name without a warning.
+- `description` (required): 1-1024 characters; say what it does and when to use it, since the agent picks skills by it.
+- Optional keys: `license`, `compatibility` (at most 500 characters), `metadata` (string map), `allowed-tools`, `argument-hint`, `user-invocable` (default true), `disable-model-invocation` (default false), `context` (`fork`, experimental). Claude-only keys (`model`, `effort`, `hooks`, `paths`, ...) are dropped from the Copilot copy.
+- Body: free Markdown; keep it under 500 lines and put long material in reference files one level deep.
 
 ## Hooks config
 
@@ -26,7 +44,7 @@
 
 - Events: `sessionStart`, `sessionEnd`, `userPromptSubmitted`, `preToolUse`, `postToolUse`, `postToolUseFailure`, `agentStop`, `subagentStart`, `subagentStop`, `errorOccurred`, `preCompact`, `notification`, `permissionRequest`.
 - `bash` runs on macOS/Linux, `powershell` on Windows; `command` is a cross-platform fallback copied to both. Relative paths resolve from the session cwd, so start `copilot` at the repo root.
-- Input JSON (preToolUse): `{ sessionId, timestamp, cwd, toolName, toolArgs }`. `toolArgs` is opaque; the guard probes `command | cmd | path | file_path | filePath | content ...` then falls back to the serialized blob.
+- Input JSON (preToolUse): `{ sessionId, timestamp, cwd, toolName, toolArgs }`. `toolArgs` is opaque and may arrive as an object or as a JSON string; the guard parses a string, probes `command | cmd | path | file_path | filePath | content | file_text | new_str ...`, then falls back to the serialized blob. Tool names seen: `bash`, `powershell`, `view`, `create`, `edit`.
 - Output (preToolUse): `{ "permissionDecision": "allow" | "deny" | "ask", "permissionDecisionReason": "..." }`. Exit 2 = deny (fail-closed); other non-zero = fail-open; timeout = fail-open.
 - `sessionStart` output may include `{ "additionalContext": "..." }`.
 - `userPromptSubmitted` command hooks have their output dropped; per-prompt context injection is impossible from config hooks. Enforcement is still per tool call via `preToolUse`.
@@ -52,3 +70,4 @@ Copilot CLI has no repo-level allow/deny config. Command-line only: `--allow-too
 
 - github/copilot-cli#2540: plugin-shipped `hooks.json` `preToolUse` hooks may not fire. This scaffold writes hooks into the repo instead.
 - github/copilot-cli#3874: `preToolUse` deny reported flaky in some versions. The guard prints the JSON decision and exits 2 on deny to cover both paths; if it still passes, use `--deny-tool` flags.
+- Plugin skills run as `/<plugin>:<skill>` (for example `/ai-kittle:update`); `copilot help skills` lists where skills are found and in which order.

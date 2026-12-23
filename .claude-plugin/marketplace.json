@@ -1,12 +1,12 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "ai-kittle",
-  "description": "Marketplace exposing the ai-kittle plugin.",
+  "description": "ai-kittle: gets a project ready for AI coding tools, with project notes, a safety guard and six skills.",
   "owner": { "name": "James Tomes Platino" },
   "plugins": [
     {
       "name": "ai-kittle",
-      "description": "Agent skills for Claude Code and GitHub Copilot: agent-scaffold (repo bootstrap with guard hooks, skills, sub-agents, CLAUDE.md/AGENTS.md) and code-quality (quality gates and change review) and agent-tools (Playwright CLI, Context7 CLI and Caveman setup).",
+      "description": "Gets a project ready for AI coding tools: writes the notes the AI needs to understand your code and adds a safety guard that stops it from leaking secrets or destroying work. Install it in Claude Code or GitHub Copilot CLI; it sets up projects for Claude Code, Copilot CLI, Cursor CLI, Antigravity CLI and Codex CLI. Six skills: agent-scaffold (sets up a project), code-quality (runs your checks and reviews your changes), agent-tools (adds a real browser, current library docs and short answers), update (updates this plugin and the guard in your project), update-plugins (updates your other plugins) and verify-setup (tests that everything works).",
       "source": "./",
       "category": "productivity"
     }

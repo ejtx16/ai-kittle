@@ -1,60 +1,47 @@
 # code-quality
 
-**In one sentence:** it checks your code before you save it to git, fixes the easy problems and tells you about the rest.
-
-## What it does for you
-
-1. **Finds your project's own checks.** Most projects already have commands that look for mistakes: a *linter* (spots bugs and bad style), a *formatter* (fixes spacing and layout), *tests* (prove the code works) and a *build* (makes sure everything compiles). It finds and runs them.
-2. **Reviews your changes** like a careful teammate: does the code do what was asked, is anything missing, did secrets or passwords slip in, are there tests?
-3. **Fixes the simple things** like formatting, unused code or a missing check.
-4. **Gives you a short report:** what passed, what it fixed, what you still need to decide.
-
-It plays it safe: it never installs new tools, never skips or deletes a failing test, and asks you before changing how the app behaves or touching login, payment or database code.
-
-## Before you start
-
-1. Install the `ai-kittle` plugin (see the main README).
-2. Open a terminal **inside your project folder**.
-3. Start your AI tool: type `claude` or `copilot` and press Enter.
+**In one sentence:** it checks your code before you commit, fixes the simple problems and tells you about the rest.
 
 ## How to start it
 
-### Option 1: just ask (works in Claude Code and Copilot CLI)
+Start `claude` or `copilot` in your project folder and type:
 
-Type any of these in plain English:
-
-- "Check this."
-- "Review my changes."
-- "Is this ready to commit?"
-- "Clean this up."
-- "Fix the lint errors."
-- "Make the tests pass."
-- "Why is CI failing?"
-
-### Option 2: type the command (Claude Code only)
-
-```
+```text
 /ai-kittle:code-quality
 ```
 
-You can add one of these after it:
+Or ask: "Review my changes", "Is this ready to commit?", "Why is CI failing?"
 
-| Type | Result |
+| Type after it | Result |
 | --- | --- |
-| nothing | checks only the changes you haven't committed yet (the default) |
-| `--all` | checks the whole project |
-| a folder or file, e.g. `src/api` | checks only that part |
-| `--no-fix` | only reports problems; changes nothing |
+| nothing | Checks only what you have not committed yet |
+| `--all` | Checks the whole project |
+| a file or folder, such as `src/api` | Checks only that part |
+| `--no-fix` | Only reports. Changes nothing |
 
-**Nervous about changes? Start with:** `/ai-kittle:code-quality --no-fix`
+**First time?** Use `--no-fix` to see what it finds.
+
+## What it does
+
+1. **Runs your project's own checks:** lint, format, types, tests and build, whichever you have.
+2. **Reviews your changes:** is it correct, is anything missing, did a secret slip in, is it tested, what else uses this code?
+3. **Fixes the simple things,** such as formatting, an unused import or a missing check.
+4. **Reports** what passed, what it fixed and what you need to decide.
+
+## What it will not do
+
+- Install new tools, commit or push.
+- Skip a failing test, switch off a rule or loosen a setting to make a check pass.
+- Change how the app behaves, or touch login, payment or migration code, without asking you.
+- Guess. A check that needs a database or a password it does not have is reported as "not run".
 
 ## Good to know
 
-- If the project was set up with the `agent-scaffold` skill, this skill uses a version tailored to that project automatically. You don't need to do anything.
-- If a check needs something you don't have (a database, internet, a password), it tells you it couldn't run that check instead of guessing.
+- Set up the project with [agent-scaffold](../agent-scaffold/README.md) and this skill uses a version made for your project.
+- **Cursor, Antigravity or Codex?** Run agent-scaffold first. It puts that version where those tools find it. Then ask in your own words.
 
-## Words you might not know
+## Words to know
 
-- **Commit:** saving a snapshot of your code in git.
-- **CI:** the automatic checks that run on GitHub when you push code.
-- **Lint error:** a warning from the linter, such as an unused variable or a likely bug.
+- **Commit:** a saved snapshot of your code in git.
+- **Lint:** a tool that looks for likely bugs and bad style.
+- **CI:** checks that run by themselves on GitHub when you push.

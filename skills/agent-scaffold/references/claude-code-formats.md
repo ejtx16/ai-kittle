@@ -17,8 +17,8 @@
 {
   "permissions": {
     "allow": ["Bash(npm test)"],
-    "ask": ["Bash(rm:*)", "Bash(git branch -D:*)"],
-    "deny": ["Read(./.env)", "Read(**/.env.*)", "Edit(**/.env*)", "Bash(git push --force:*)", "mcp__server__tool"]
+    "ask": ["Bash(truncate:*)"],
+    "deny": ["Read(./.env)", "Read(**/.env.local)", "Edit(**/.env)", "Bash(git push --force:*)", "mcp__server__tool"]
   }
 }
 ```
@@ -27,6 +27,7 @@
 - File rules: `Read|Edit|Write(<glob>)`; `./` is project-relative, `**` any depth, `~/` home.
 - Bash rules: prefix form `Bash(git push:*)` or glob form `Bash(git push * --force*)`. Leading `VAR=x` assignments are stripped; each subcommand of `&&`, `||`, `;`, `|` is checked; `$()` contents are checked.
 - MCP tools: `mcp__<server>__<tool>` exact name.
+- Globs cannot make exceptions: `Read(**/.env.*)` also denies `.env.example`, and `Bash(rm -rf:*)` also denies `rm -rf node_modules`. The scaffold keeps only unconditional rules here (named env files, keys, force push, `reset --hard`, `clean -f`, `branch -D`, disk wipes) and leaves every rule with an exception to `guard.js`.
 
 ## Hooks in settings.json
 
@@ -34,7 +35,7 @@
 {
   "hooks": {
     "PreToolUse": [
-      { "matcher": "Bash|PowerShell|Edit|Write|Read|mcp__.*",
+      { "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|mcp__.*",
         "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.js\"", "timeout": 10 } ] }
     ],
     "UserPromptSubmit": [ { "hooks": [ { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/prompt-guard.js\"" } ] } ],
@@ -55,7 +56,7 @@
 - UserPromptSubmit: plain stdout (exit 0) is added to context on every prompt; or `{ "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": "..." } }`.
 - SessionStart: same context injection, once.
 - `$CLAUDE_PROJECT_DIR` = project root; `${CLAUDE_PLUGIN_ROOT}` = plugin dir inside plugin hooks.
-- Windows: commands run through the same mechanism; quote paths (spaces are common).
+- Windows: Claude Code runs commands and hooks through Git Bash (`CLAUDE_CODE_GIT_BASH_PATH` points at another `bash.exe`); quote paths (spaces are common).
 
 ## Sub-agent file
 
@@ -80,4 +81,4 @@ description: What it does and when to trigger, with the phrases users actually s
 Body under 500 lines; put big material in references/ and link it.
 ```
 
-Plugin skills are invoked as `/<plugin>:<skill>`.
+Plugin skills are invoked as `/<plugin>:<skill>`. Keep `name` to lowercase letters, digits and single hyphens (at most 64 characters, the same as the folder) and `description` under 1024 characters: the same file is copied to `.github/skills/` for Copilot, which follows the Agent Skills spec (see `copilot-cli-formats.md`).

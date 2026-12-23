@@ -5,30 +5,38 @@
  *   Claude Code:  UserPromptSubmit hook, plain stdout becomes context on every prompt.
  *   Copilot CLI:  sessionStart hook, {"additionalContext"} once per session
  *                 (userPromptSubmitted command hooks cannot add context by spec).
+ *   Cursor CLI:   sessionStart hook, {"additional_context"} once per session.
+ *   Antigravity:  SessionStart hook, {"injectSteps"} once per conversation.
+ *   Codex CLI:    SessionStart hook, plain stdout becomes context.
  * Never fails: any error exits 0.
  */
 'use strict';
 
-const FORCE_COPILOT = process.argv.includes('--copilot');
+const HOST = ['copilot', 'cursor', 'agy', 'codex'].find((h) => process.argv.includes('--' + h)) || '';
 
 const REMINDER = [
   'AGENT GUARD ACTIVE (agent-scaffold hooks).',
-  '- Secrets: never read, edit or write .env*, keys, tokens or connection strings; the guard denies them. Use .env.example for shape.',
-  '- Git: no force push, no history rewrite, no --no-verify; the guard denies them. Do not push unless asked.',
-  '- Deletes (rm, del, git clean, branch -D, DB mass writes) prompt for confirmation; prefer moving files to scratch.',
+  '- Secrets: never read, print or overwrite .env*, keys, tokens or secret env vars, and never write a real key or credentialed connection string; the guard denies them. Use .env.example for the shape and sample values (changeme, <your-api-key>, localhost) in new files.',
+  '- Git: no force push, reset --hard, clean -f, discarding all changes, branch -D, stash drop or --no-verify; the guard denies them. Do not push unless asked.',
+  '- Deletes: build output (node_modules, dist, .next, lockfiles) is fine; other recursive deletes and important files (package.json, configs, .git, migrations, .env) are denied; single files need the user\'s OK.',
+  '- Allowed without asking: package installs, project setup, creating and editing files without secrets.',
   '- Follow AGENTS.md rules. Run major changes by the user first. Log significant changes in the activity log.',
 ].join('\n');
 
 function finish(raw) {
-  let copilot = FORCE_COPILOT;
+  let host = HOST;
   try {
     const p = JSON.parse(raw || '{}');
-    if (!copilot && p && p.hook_event_name === undefined && (p.sessionId !== undefined || p.toolName !== undefined)) copilot = true;
+    if (!host && p && p.hook_event_name === undefined && (p.sessionId !== undefined || p.toolName !== undefined)) host = 'copilot';
   } catch (e) {
     // Ignore malformed input; the default output still helps.
   }
-  if (copilot) {
+  if (host === 'copilot') {
     process.stdout.write(JSON.stringify({ additionalContext: REMINDER }));
+  } else if (host === 'cursor') {
+    process.stdout.write(JSON.stringify({ additional_context: REMINDER }));
+  } else if (host === 'agy') {
+    process.stdout.write(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: REMINDER } }] }));
   } else {
     process.stdout.write(REMINDER + '\n');
   }

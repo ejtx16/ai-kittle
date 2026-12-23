@@ -3,19 +3,23 @@
  * agent-scaffold scaffold.js
  * Deterministic helpers for the agent-scaffold skill. No dependencies.
  *
- *   node scaffold.js detect  <repo> [--tools both|claude|copilot] [--force]
+ *   node scaffold.js detect  <repo> [--tools <list>] [--force]
  *   node scaffold.js hooks   <repo> [--tools ...] [--force] [--dry-run]
  *   node scaffold.js agents  <repo> [--tools ...] [--force] [--dry-run]
- *   node scaffold.js mirror  <repo> [--force] [--dry-run]
+ *   node scaffold.js mirror  <repo> [--tools ...] [--force] [--dry-run]   (.claude/rules and .claude/skills -> each tool's own folders)
  *   node scaffold.js fill    <template> <repo> [--vars KEY=value ...]
  *   node scaffold.js report  <repo>
+ *   node scaffold.js validate <repo>   (check every SKILL.md under .github/skills and .agents/skills against the Agent Skills spec; exit 1 on a problem)
  *   node scaffold.js quality <repo>
  *   node scaffold.js init    <repo> [--tools ...] [--layers ...]   (fast path, no analysis)
  *   node scaffold.js starters <repo> [--layers frontend,backend]
  *
+ * --tools: a comma list of claude, copilot, cursor, agy, codex; "both" = claude,copilot (default); "all" = all five.
+ * mirror, fill and report default to the tools already set up in the repo.
+ *
  * No-clobber rule: an existing target is never overwritten unless --force; the new
- * content is written beside it as <name>.generated.<ext>. settings.json is the one
- * exception: it is merged additively (arrays unioned, nothing removed).
+ * content is written beside it as <name>.generated.<ext>. The hook wiring files a tool reads from
+ * one fixed path (settings.json, hooks.json) are the exception: they are merged, keeping the user's entries.
  */
 'use strict';
 
@@ -25,6 +29,19 @@ const { execSync } = require('child_process');
 
 const SKILL_DIR = path.resolve(__dirname, '..');
 const ASSETS = path.join(SKILL_DIR, 'assets');
+// What the scaffold writes for each AI tool. .claude/ (rules, skills, hook scripts) is the source for all of them.
+//   wiring  the file that makes the tool run the guard; `asset` is its template, `merge` when users keep their own hooks in it
+//   skills  the folder that gets a copy of each skill; .agents/skills serves Cursor, Antigravity and Codex at once
+//   rules   the tool's own rule files, for tools that do not load .claude/rules or an @import in AGENTS.md
+const TOOLS = {
+  claude: { label: 'Claude Code', wiring: '.claude/settings.json', agent: '.claude/agents/git-reconciler.md' },
+  copilot: { label: 'Copilot CLI', wiring: '.github/hooks/agent-guard.json', asset: 'copilot.hooks.json', agent: '.github/agents/git-reconciler.agent.md', skills: '.github/skills', rules: (n) => '.github/instructions/' + n + '.instructions.md' },
+  cursor: { label: 'Cursor CLI', wiring: '.cursor/hooks.json', asset: 'cursor.hooks.json', merge: true, agent: '.cursor/agents/git-reconciler.md', skills: '.agents/skills', rules: (n) => '.cursor/rules/' + n + '.mdc' },
+  agy: { label: 'Antigravity CLI', wiring: '.agents/hooks.json', asset: 'agy.hooks.json', merge: true, agent: '.agents/agents/git-reconciler.md', skills: '.agents/skills', rules: (n) => '.agents/rules/' + n + '.md' },
+  codex: { label: 'Codex CLI', wiring: '.codex/hooks.json', asset: 'codex.hooks.json', merge: true, agent: '.codex/agents/git-reconciler.toml', skills: '.agents/skills' },
+};
+const TOOL_IDS = Object.keys(TOOLS);
+
 const IGNORE_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.angular', '.cache', 'uploads', 'logs', 'backups', '.next', 'out', 'tmp', 'vendor', '__pycache__', '.venv', 'venv']);
 
 const FE_DEPS = ['@angular/core', 'react', 'vue', 'svelte', 'next', 'nuxt', '@sveltejs/kit', 'solid-js', 'preact'];
@@ -66,13 +83,39 @@ const QUALITY_TOOLS = [
 ];
 const CI_CONFIGS = ['.gitlab-ci.yml', 'azure-pipelines.yml', 'Jenkinsfile', '.circleci/config.yml', 'bitbucket-pipelines.yml'];
 
+// "both", "all" or a comma list, in TOOLS order. An unknown name is an error, so a typo never sets up the wrong tool.
+function parseTools(value) {
+  const names = String(value || 'both').toLowerCase().split(/[,\s]+/).filter(Boolean)
+    .reduce((a, n) => a.concat(n === 'all' ? TOOL_IDS : n === 'both' ? ['claude', 'copilot'] : [n]), []);
+  const bad = names.filter((n) => !TOOLS[n]);
+  if (bad.length || !names.length) throw new Error('unknown tool "' + bad.join(', ') + '". Use a comma list of ' + TOOL_IDS.join(', ') + ', or both, or all.');
+  return TOOL_IDS.filter((id) => names.includes(id));
+}
+
+// The tools whose guard wiring is already in the repo.
+function installedTools(root) {
+  return TOOL_IDS.filter((id) => {
+    try {
+      return fs.readFileSync(path.join(root, TOOLS[id].wiring), 'utf8').includes('.claude/hooks/guard.js');
+    } catch (e) {
+      return false;
+    }
+  });
+}
+
+// The tools the scaffold set up here: the guard is wired, or its sub-agent is there and the wiring has been lost.
+function scaffoldedTools(root) {
+  const wired = installedTools(root);
+  return TOOL_IDS.filter((id) => wired.includes(id) || exists(path.join(root, TOOLS[id].agent)));
+}
+
 function parseArgs(argv) {
-  const out = { _: [], tools: 'both', force: false, dryRun: false, vars: {}, from: '', layers: '', with: '' };
+  const out = { _: [], tools: null, force: false, dryRun: false, vars: {}, from: '', layers: '', with: '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--force') out.force = true;
     else if (a === '--dry-run') out.dryRun = true;
-    else if (a === '--tools') out.tools = argv[++i] || 'both';
+    else if (a === '--tools') out.tools = parseTools(argv[++i]);
     else if (a === '--layers') out.layers = argv[++i] || '';
     else if (a === '--vars') {
       while (argv[i + 1] && !argv[i + 1].startsWith('--')) {
@@ -81,7 +124,6 @@ function parseArgs(argv) {
       }
     } else out._.push(a);
   }
-  if (!['both', 'claude', 'copilot'].includes(out.tools)) out.tools = 'both';
   return out;
 }
 
@@ -458,14 +500,49 @@ function skillModes(layers) {
   };
 }
 
+// Skills the scaffold writes into .claude/skills for this folder, by layer mode. Only these are mirrored to the other tools:
+// a skill another tool installed (for example playwright-cli) stays where that tool put it, so its updates are not shadowed.
+function scaffoldSkills(modes) {
+  const names = [];
+  for (const layer of ['frontend', 'backend']) {
+    if (modes[layer] === 'mirror') names.push(layer + '-skills');
+    if (modes[layer] === 'starter' && STARTERS[layer]) names.push(STARTERS[layer]);
+  }
+  names.push('code-quality');
+  return names;
+}
+const ALL_SCAFFOLD_SKILLS = ['code-quality', 'frontend-skills', 'backend-skills'].concat(Object.keys(STARTERS).map((k) => STARTERS[k]));
+
+// Marker the mirror step puts in every copy, so a re-run refreshes its own copies and never a hand-written file.
+const MIRROR_MARK = '<!-- Generated from .claude/';
+function isOwnMirror(abs) {
+  try {
+    return fs.readFileSync(abs, 'utf8').includes(MIRROR_MARK);
+  } catch (e) {
+    return false;
+  }
+}
+
+// The distinct skill copy folders of the chosen tools, each with the tools it serves.
+function skillDirs(tools) {
+  const dirs = new Map();
+  for (const id of tools) if (TOOLS[id].skills) dirs.set(TOOLS[id].skills, (dirs.get(TOOLS[id].skills) || []).concat(id));
+  return dirs;
+}
+
 function targetSpecs(root, tools, modes, force) {
-  const wantClaude = tools === 'both' || tools === 'claude';
-  const wantCopilot = tools === 'both' || tools === 'copilot';
+  const wantClaude = tools.includes('claude');
+  const wantCopilot = tools.includes('copilot');
   const specs = [];
-  const add = (p, owner, when) => {
+  const add = (p, owner, when, mirrorOf) => {
     if (when === false) return;
     const abs = path.join(root, p);
     const ex = exists(abs);
+    // A copy made by `mirror` is rewritten by `mirror`, never by hand.
+    if (mirrorOf) {
+      specs.push({ path: p, owner, exists: ex, mirrorOf, writeTo: ex && !force && !isOwnMirror(abs) ? rel(root, generatedName(abs)) : p });
+      return;
+    }
     // A file that still carries scaffold comments is an unfinished draft from a fast run: complete it in place.
     const draft = ex && /\.md$/i.test(p) && fs.readFileSync(abs, 'utf8').includes('<!-- agent-scaffold:');
     const spec = { path: p, owner, exists: ex, writeTo: ex && !force && !draft ? rel(root, generatedName(abs)) : p };
@@ -478,21 +555,23 @@ function targetSpecs(root, tools, modes, force) {
   add('.claude/rules/tech-stack.md', 'shared');
   add('.claude/rules/design-notes.md', 'shared');
   add('.claude/rules/requirements.md', 'shared');
-  add('.github/instructions/tech-stack.instructions.md', 'copilot', wantCopilot);
-  add('.github/instructions/design-notes.instructions.md', 'copilot', wantCopilot);
-  add('.github/instructions/requirements.instructions.md', 'copilot', wantCopilot);
+  for (const id of tools) {
+    if (TOOLS[id].rules) for (const r of ['tech-stack', 'design-notes', 'requirements']) add(TOOLS[id].rules(r), id, true, '.claude/rules/' + r + '.md');
+  }
   add('.claude/hooks/guard.js', 'shared');
   add('.claude/hooks/prompt-guard.js', 'shared');
   add('.claude/hooks/activity-logger.js', 'shared');
-  add('.claude/settings.json', 'claude', wantClaude);
-  add('.github/hooks/agent-guard.json', 'copilot', wantCopilot);
-  for (const layer of ['frontend', 'backend']) {
-    if (modes[layer] === 'mirror') add('.claude/skills/' + layer + '-skills/SKILL.md', 'shared');
-    if (modes[layer] === 'starter' && STARTERS[layer]) add('.claude/skills/' + STARTERS[layer] + '/SKILL.md', 'shared');
+  add('.claude/hooks/package.json', 'shared');
+  for (const id of tools) {
+    add(TOOLS[id].wiring, id);
+    // Merged in place, never written beside the original.
+    if (id === 'claude' || TOOLS[id].merge) specs[specs.length - 1].writeTo = TOOLS[id].wiring;
   }
-  add('.claude/skills/code-quality/SKILL.md', 'shared');
-  add('.claude/agents/git-reconciler.md', 'claude', wantClaude);
-  add('.github/agents/git-reconciler.agent.md', 'copilot', wantCopilot);
+  for (const name of scaffoldSkills(modes)) {
+    add('.claude/skills/' + name + '/SKILL.md', 'shared');
+    for (const [dir, ids] of skillDirs(tools)) add(dir + '/' + name + '/SKILL.md', ids.join(', '), true, '.claude/skills/' + name + '/SKILL.md');
+  }
+  for (const id of tools) add(TOOLS[id].agent, id);
   return specs;
 }
 
@@ -517,6 +596,7 @@ function detect(root, args) {
     root: root.replace(/\\/g, '/'),
     projectName: primary ? primary.name : path.basename(root),
     kind,
+    tools: args.tools,
     outerRepo: outerRepo(root),
     skillModes: modes,
     layerSignals: { frontend: found.frontend.signals, backend: found.backend.signals },
@@ -569,6 +649,51 @@ function unionArray(a, b) {
   return out;
 }
 
+// Permission rules earlier versions of the scaffold wrote. They blocked setup work (creating .env from a template,
+// reading .env.example, rm -rf node_modules, git add -A, database shells) that guard.js now judges case by case.
+const RETIRED_RULES = {
+  deny: ['Read(./.env.*)', 'Read(**/.env.*)', 'Edit(./.env.*)', 'Edit(**/.env.*)', 'Write(./.env)', 'Write(./.env.*)', 'Write(**/.env)', 'Write(**/.env.*)', 'Read(**/.npmrc)', 'Read(**/credentials*)', 'Bash(rm -rf:*)', 'Bash(rm -fr:*)', 'Bash(rm -r:*)', 'Bash(rm -R:*)', 'PowerShell(Remove-Item * -Recurse*)'],
+  ask: ['Bash(rm:*)', 'Bash(rmdir:*)', 'Bash(del:*)', 'Bash(unlink:*)', 'Bash(git branch -D:*)', 'Bash(git branch -d:*)', 'Bash(git clean:*)', 'Bash(git checkout -- *)', 'Bash(git restore:*)', 'Bash(git rm:*)', 'Bash(git add -A:*)', 'Bash(git stash drop:*)', 'Bash(git stash clear:*)', 'Bash(mongosh:*)', 'Bash(mongo:*)', 'Bash(psql:*)', 'Bash(mysql:*)', 'Bash(sqlite3:*)', 'PowerShell(Remove-Item:*)', 'PowerShell(rm:*)', 'PowerShell(del:*)', 'PowerShell(rd:*)'],
+};
+
+const OWN_HOOK = /\.claude\/hooks\/(guard|prompt-guard|activity-logger)\.js/;
+
+// Add the scaffold's entries of each event to a hooks object. Its own older entries are replaced, not duplicated.
+function mergeEvents(current, fresh) {
+  const out = Object.assign({}, current);
+  for (const event of Object.keys(out)) {
+    if (!Array.isArray(out[event])) continue;
+    out[event] = out[event].filter((h) => !OWN_HOOK.test(JSON.stringify(h)));
+    if (!out[event].length && !fresh[event]) delete out[event];
+  }
+  for (const event of Object.keys(fresh)) out[event] = unionArray(out[event], fresh[event]);
+  return out;
+}
+
+// .cursor/hooks.json, .codex/hooks.json and .agents/hooks.json: one fixed file per tool, so the user's hooks live there too.
+// Cursor and Codex keep events under "hooks"; Antigravity has named groups at the top level, one of them ours.
+function mergeWiring(root, id, args, results) {
+  const relPath = TOOLS[id].wiring;
+  const abs = path.join(root, relPath);
+  const text = fs.readFileSync(path.join(ASSETS, 'hooks', TOOLS[id].asset), 'utf8');
+  const fresh = JSON.parse(text);
+  const current = exists(abs) ? readJson(abs) : null;
+  const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  if (!exists(abs)) return writeTarget(root, relPath, text, args, results);
+  if (!isObject(current) || (fresh.hooks && current.hooks !== undefined && !isObject(current.hooks))) {
+    writeTarget(root, relPath, text, Object.assign({}, args, { force: false }), results);
+    results[results.length - 1].note = 'existing ' + relPath + ' is not a valid hooks file; the guard wiring was written beside it and is NOT active until merged';
+    return undefined;
+  }
+  const merged = fresh.hooks
+    ? Object.assign({}, fresh, current, { hooks: mergeEvents(current.hooks || {}, fresh.hooks) })
+    : Object.assign({}, current, fresh);
+  const same = JSON.stringify(merged) === JSON.stringify(current);
+  if (!same && !args.dryRun) fs.writeFileSync(abs, JSON.stringify(merged, null, 2) + '\n');
+  results.push({ target: relPath, action: same ? 'unchanged' : (args.dryRun ? 'dry-run:' : '') + 'merged', wroteTo: relPath });
+  return undefined;
+}
+
 function mergeSettings(root, args, results) {
   const fragment = readJson(path.join(ASSETS, 'hooks', 'claude.settings.fragment.json'));
   const relPath = '.claude/settings.json';
@@ -585,9 +710,12 @@ function mergeSettings(root, args, results) {
   }
   const merged = JSON.parse(JSON.stringify(current));
   merged.permissions = merged.permissions || {};
-  for (const key of ['deny', 'ask']) merged.permissions[key] = unionArray(merged.permissions[key], fragment.permissions[key]);
-  merged.hooks = merged.hooks || {};
-  for (const event of Object.keys(fragment.hooks)) merged.hooks[event] = unionArray(merged.hooks[event], fragment.hooks[event]);
+  for (const key of ['deny', 'ask']) {
+    // Rules an older scaffold added and the guard now decides itself are taken out; the user's own rules stay.
+    const kept = (merged.permissions[key] || []).filter((r) => !RETIRED_RULES[key].includes(r));
+    merged.permissions[key] = unionArray(kept, fragment.permissions[key]);
+  }
+  merged.hooks = mergeEvents(merged.hooks || {}, fragment.hooks);
   const content = JSON.stringify(merged, null, 2) + '\n';
   const before = had ? fs.readFileSync(abs, 'utf8') : '';
   if (before === content) {
@@ -603,13 +731,15 @@ function mergeSettings(root, args, results) {
 
 function hooks(root, args) {
   const results = [];
-  const wantClaude = args.tools === 'both' || args.tools === 'claude';
-  const wantCopilot = args.tools === 'both' || args.tools === 'copilot';
-  for (const f of ['guard.js', 'prompt-guard.js', 'activity-logger.js']) {
+  // package.json keeps the scripts CommonJS in a project with "type": "module"; without it node refuses to run them.
+  for (const f of ['guard.js', 'prompt-guard.js', 'activity-logger.js', 'package.json']) {
     writeTarget(root, '.claude/hooks/' + f, fs.readFileSync(path.join(ASSETS, 'hooks', f), 'utf8'), args, results);
   }
-  if (wantClaude) mergeSettings(root, args, results);
-  if (wantCopilot) writeTarget(root, '.github/hooks/agent-guard.json', fs.readFileSync(path.join(ASSETS, 'hooks', 'copilot.hooks.json'), 'utf8'), args, results);
+  for (const id of args.tools) {
+    if (id === 'claude') mergeSettings(root, args, results);
+    else if (TOOLS[id].merge) mergeWiring(root, id, args, results);
+    else writeTarget(root, TOOLS[id].wiring, fs.readFileSync(path.join(ASSETS, 'hooks', TOOLS[id].asset), 'utf8'), args, results);
+  }
   const logDir = path.join(root, 'docs', 'activity-log');
   if (!exists(logDir)) {
     if (!args.dryRun) fs.mkdirSync(logDir, { recursive: true });
@@ -622,15 +752,21 @@ function fillVars(text, vars) {
   return text.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k) => (vars[k] !== undefined ? vars[k] : m));
 }
 
-function mechanicalVars(d, overrides) {
+// Placeholder values for the templates. The shared files name every tool set up here, not only the ones of this run,
+// so adding a tool later does not drop the earlier ones from AGENTS.md.
+function mechanicalVars(detected, overrides) {
+  const wired = installedTools(detected.root);
+  const d = Object.assign({}, detected, { tools: TOOL_IDS.filter((id) => detected.tools.includes(id) || wired.includes(id)) });
   const skillsList = [];
   const m = d.skillModes;
-  if (m.frontend === 'mirror') skillsList.push('- `.claude/skills/frontend-skills/SKILL.md` - how to add components, pages, services, forms in this repo.');
-  if (m.backend === 'mirror') skillsList.push('- `.claude/skills/backend-skills/SKILL.md` - how to add models, services, controllers, routes in this repo.');
+  if (m.frontend === 'mirror') skillsList.push('- `frontend-skills` - how to add components, pages, services, forms in this repo.');
+  if (m.backend === 'mirror') skillsList.push('- `backend-skills` - how to add models, services, controllers, routes in this repo.');
   for (const layer of ['frontend', 'backend']) {
-    if (m[layer] === 'starter' && STARTERS[layer]) skillsList.push('- `.claude/skills/' + STARTERS[layer] + '/SKILL.md` - starter ' + layer + ' guidance for a new codebase; re-run the scaffold once there is code to get a skill mirrored from it.');
+    if (m[layer] === 'starter' && STARTERS[layer]) skillsList.push('- `' + STARTERS[layer] + '` - starter ' + layer + ' guidance for a new codebase; re-run the scaffold once there is code to get a skill mirrored from it.');
   }
-  skillsList.push('- `.claude/skills/code-quality/SKILL.md` - quality gates (lint, format, typecheck, test, build), review checklist and refactor rules for this repo.');
+  skillsList.push('- `code-quality` - quality gates (lint, format, typecheck, test, build), review checklist and refactor rules for this repo.');
+  const copies = Array.from(skillDirs(d.tools)).map(([dir, ids]) => '`' + dir + '/` (' + ids.map((id) => TOOLS[id].label).join(', ') + ')');
+  skillsList.push('', 'Source: `.claude/skills/<name>/SKILL.md`.' + (copies.length ? ' Copies made by the mirror step: ' + copies.join(', ') + '. Edit the source, then re-run it.' : ''));
   const pm = d.packageManager || 'npm';
   const scripts = d.packages[0] ? Object.entries(d.packages[0].scripts).map((kv) => pm + ' run ' + kv[0] + '    # ' + kv[1]).join('\n') : '';
   // Gates grouped by package; the directory heading only appears when more than one package has gates.
@@ -657,13 +793,17 @@ function mechanicalVars(d, overrides) {
     CI_FILES: q.ci.length ? q.ci.map((f) => '- `' + f + '`').join('\n') : '- (none detected)',
     RULES_IMPORTS: ['@.claude/rules/tech-stack.md', '@.claude/rules/requirements.md'].join('\n'),
     SKILLS_LIST: skillsList.join('\n') || '- (none generated)',
-    AGENTS_LIST: '- `git-reconciler` - merge conflicts, diverged branches, PR mergeability via git + gh. Claude: `.claude/agents/git-reconciler.md`; Copilot: `.github/agents/git-reconciler.agent.md`.',
+    AGENTS_LIST: '- `git-reconciler` - merge conflicts, diverged branches, PR mergeability via git + gh. ' + d.tools.map((id) => TOOLS[id].label + ': `' + TOOLS[id].agent + '`').join('; ') + '.',
     HOOKS_SUMMARY: [
-      '- Deny: reading, editing or writing `.env*` (except `.env.example`), keys, `.npmrc`, `secrets/`, `credentials*`; writing connection strings or API tokens; `git push --force`, `reset --hard`, history rewrite, `--no-verify`; `rm -r*`, `Remove-Item -Recurse`, `dd`, `mkfs`; database drops and unfiltered mass deletes.',
-      '- Ask: plain `rm`/`del`/`Remove-Item`, `git branch -D`, `git clean`, `git checkout --`, `git restore`, `git rm`, `git add -A`, stash drop, remote branch delete, `aws s3 rm`, filtered mass DB writes, DB shells, env dumps.',
+      '- Deny (secrets): reading, printing or overwriting an existing `.env*` (templates such as `.env.example` are fine), keys, `secrets/`, credentials, an `.npmrc` with a token; dumping env vars or printing secret ones (`printenv`, `env`, `echo $API_KEY`, `gh auth token`); writing a real key, token or credentialed connection string into a file or command; staging a secret file (`git add .env`, or `git add -A` while one is not ignored).',
+      '- Deny (destructive): `git push --force` / `-f` / `+ref` / `--delete`, `reset --hard`, `clean -f`, `checkout .` / `restore .`, `branch -D`, `stash drop|clear`, history rewrite, `--no-verify`; recursive deletes of anything but build output; deleting important files (`package.json`, configs, README, LICENSE, `.git`, migrations, databases, `.env`); disk wipes, database drops and unfiltered deletes, `terraform destroy`.',
+      '- Ask: single-file deletes, discarding one file (`git checkout -- f`, `git restore f`), `git rm`, credential-like literals in code, mass database writes, dev database resets (`prisma migrate reset`).',
+      '- Allowed: package installs (npm, pnpm, yarn, bun, pip), project generators, `git init/add/commit/push`, creating and editing files without secrets (including the agent config folders such as `.claude/`), a new `.env` from `.env.example` or with sample values, deleting build output (`node_modules`, `dist`, `.next`, lockfiles).',
       '- Scripts: `.claude/hooks/guard.js` (decision), `.claude/hooks/prompt-guard.js` (reminder), `.claude/hooks/activity-logger.js` (writes `docs/activity-log/`).',
-      '- Claude Code wiring: `.claude/settings.json` (permissions.deny / permissions.ask run before hooks). Copilot CLI wiring: `.github/hooks/agent-guard.json` (start `copilot` from this folder).',
-    ].join('\n'),
+      '- Wiring: ' + d.tools.map((id) => TOOLS[id].label + ' `' + TOOLS[id].wiring + '`').join('; ') + '. Start the tool from this folder so the paths resolve.',
+    ].concat(
+      d.tools.includes('codex') || d.tools.includes('cursor') ? ['- Where the tool cannot show a prompt from a hook (Codex; Cursor file edits), "Ask" is blocked instead: tell the user what is needed and let them run it.'] : []
+    ).join('\n'),
   }, overrides || {});
 }
 
@@ -671,40 +811,171 @@ function agents(root, args) {
   const d = detect(root, args);
   const vars = mechanicalVars(d, args.vars);
   const results = [];
-  const wantClaude = args.tools === 'both' || args.tools === 'claude';
-  const wantCopilot = args.tools === 'both' || args.tools === 'copilot';
-  if (wantClaude) writeTarget(root, '.claude/agents/git-reconciler.md', fillVars(fs.readFileSync(path.join(ASSETS, 'templates', 'git-reconciler.claude.md'), 'utf8'), vars), args, results);
-  if (wantCopilot) writeTarget(root, '.github/agents/git-reconciler.agent.md', fillVars(fs.readFileSync(path.join(ASSETS, 'templates', 'git-reconciler.copilot.agent.md'), 'utf8'), vars), args, results);
+  for (const id of args.tools) writeTarget(root, TOOLS[id].agent, reconciler(id, vars), args, results);
   return results;
 }
 
-// Mirror .claude/rules/*.md into .github/instructions/*.instructions.md with applyTo.
+// The git-reconciler sub-agent in each tool's format. The instructions are the same for every tool, so Cursor,
+// Antigravity and Codex reuse the Claude template's body under their own header.
+function reconciler(id, vars) {
+  const template = (f) => fillVars(fs.readFileSync(path.join(ASSETS, 'templates', f), 'utf8'), vars);
+  if (id === 'copilot') return template('git-reconciler.copilot.agent.md');
+  const text = template('git-reconciler.claude.md');
+  if (id === 'claude') return text;
+  const sk = splitSkill(text);
+  const line = (k) => sk.blocks.find((b) => b.key === k).lines.join('\n');
+  const body = sk.body.trim();
+  if (id === 'codex') {
+    // TOML: a literal string keeps backslashes and quotes as they are; JSON escapes are valid in a basic string.
+    const literal = body.includes("'''") ? JSON.stringify(body) : "'''\n" + body + "\n'''";
+    return 'name = "git-reconciler"\ndescription = ' + JSON.stringify(fmValue({ lines: [line('description')] })) + '\ndeveloper_instructions = ' + literal + '\n';
+  }
+  const extra = id === 'cursor' ? ['model: inherit'] : ['subagent: true'];
+  return '---\n' + [line('name'), line('description')].concat(extra).join('\n') + '\n---\n\n' + body + '\n';
+}
+
+// Mirror .claude/rules/*.md and the scaffold's skills in .claude/skills/ into the folders and formats the other tools read.
 function mirror(root, args) {
   const d = detect(root, args);
+  return mirrorRules(root, args, d).concat(mirrorSkills(root, args));
+}
+
+const RULE_ABOUT = {
+  'tech-stack': 'Tech stack, commands and environment of this repo.',
+  'design-notes': 'Code templates, design system and layer map. Read before UI or layer work.',
+  requirements: 'Business requirements and rules of this project.',
+};
+
+// The frontmatter that scopes a rule file in each tool. A rule applies always, or only to the files in `exts`.
+function ruleHeader(id, name, exts) {
+  const about = RULE_ABOUT[name] || 'Project rule: ' + name.replace(/[^A-Za-z0-9 _.-]/g, '') + '.';
+  const list = (exts || []).map((x) => '**/*.' + x);
+  if (id === 'copilot') return 'applyTo: "' + (exts ? '**/*.{' + exts.join(',') + '}' : '**') + '"';
+  if (id === 'cursor') return 'description: ' + about + '\n' + (exts ? 'globs: ' + list.join(', ') + '\nalwaysApply: false' : 'alwaysApply: true');
+  return (exts ? 'trigger: glob\nglobs: "' + list.join(', ') + '"' : 'trigger: always_on') + '\ndescription: "' + about + '"';
+}
+
+function mirrorRules(root, args, d) {
   const rulesDir = path.join(root, '.claude', 'rules');
   const results = [];
+  const ids = args.tools.filter((id) => TOOLS[id].rules);
+  if (!ids.length) return results;
   if (!exists(rulesDir)) return [{ target: '.claude/rules', action: 'missing', wroteTo: '' }];
-  const applyToFor = (name) => {
-    if (/design-notes/i.test(name)) {
-      if (d.kind === 'frontend') return '**/*.{ts,tsx,jsx,js,vue,svelte,html,scss,css}';
-      if (d.kind === 'backend') return '**/*.{js,ts,html,css}';
-      return '**/*.{ts,tsx,jsx,js,vue,svelte,html,scss,css}';
-    }
-    return '**';
+  const extsFor = (name) => {
+    if (!/design-notes/i.test(name)) return null;
+    return d.kind === 'backend' ? ['js', 'ts', 'html', 'css'] : ['ts', 'tsx', 'jsx', 'js', 'vue', 'svelte', 'html', 'scss', 'css'];
   };
   for (const f of fs.readdirSync(rulesDir)) {
     if (!/\.md$/i.test(f) || /\.generated\.md$/i.test(f)) continue;
     const body = fs.readFileSync(path.join(rulesDir, f), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
     const name = f.replace(/\.md$/i, '');
-    const content = '---\napplyTo: "' + applyToFor(name) + '"\n---\n<!-- Generated from .claude/rules/' + f + ' by agent-scaffold. Edit the source, then re-run: scaffold.js mirror -->\n\n' + body;
-    const target = '.github/instructions/' + name + '.instructions.md';
-    let own = false;
-    try {
-      own = fs.readFileSync(path.join(root, target), 'utf8').includes('<!-- Generated from .claude/rules/');
-    } catch (e) {
-      // Not there yet.
+    for (const id of ids) {
+      const content = '---\n' + ruleHeader(id, name, extsFor(name)) + '\n---\n' + MIRROR_MARK + 'rules/' + f + ' by agent-scaffold. Edit the source, then re-run: scaffold.js mirror -->\n\n' + body;
+      const target = TOOLS[id].rules(name);
+      const own = isOwnMirror(path.join(root, target));
+      writeTarget(root, target, content, own ? Object.assign({}, args, { force: true }) : args, results);
     }
-    writeTarget(root, target, content, own ? Object.assign({}, args, { force: true }) : args, results);
+  }
+  return results;
+}
+
+// Frontmatter keys Copilot understands (Agent Skills spec at agentskills.io, plus the VS Code / Copilot CLI extras).
+// A Claude-only key (model, effort, hooks, paths, ...) is dropped from the Copilot copy.
+const COPILOT_SKILL_KEYS = ['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools', 'argument-hint', 'user-invocable', 'disable-model-invocation', 'context'];
+
+// Split SKILL.md into its frontmatter key blocks (a key line plus its indented continuation lines) and the body.
+function splitSkill(text) {
+  const t = text.replace(/\r\n/g, '\n');
+  const m = t.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (!m) return { blocks: [], body: t, hasFrontmatter: false };
+  const blocks = [];
+  for (const line of m[1].split('\n')) {
+    const k = line.match(/^([A-Za-z0-9_-]+):/);
+    if (k || !blocks.length) blocks.push({ key: k ? k[1] : '', lines: [line] });
+    else blocks[blocks.length - 1].lines.push(line);
+  }
+  return { blocks, body: t.slice(m[0].length), hasFrontmatter: true };
+}
+
+// The value of a single-line or folded/quoted frontmatter key, as plain text.
+function fmValue(block) {
+  const first = block.lines[0].replace(/^[^:]*:\s*/, '');
+  const rest = block.lines.slice(1).map((l) => l.trim()).filter(Boolean);
+  const v = (/^[>|][-+]?$/.test(first) ? rest : [first].concat(rest)).join(' ').trim();
+  return v.replace(/^(['"])([\s\S]*)\1$/, '$2');
+}
+
+// Check a SKILL.md against the Agent Skills spec as Copilot applies it. Returns a list of problems (empty = valid).
+function validateSkill(text, dirName) {
+  const problems = [];
+  const sk = splitSkill(text);
+  if (!sk.hasFrontmatter) return ['no YAML frontmatter on line 1'];
+  const get = (k) => sk.blocks.find((b) => b.key === k);
+  const name = get('name') ? fmValue(get('name')) : '';
+  const desc = get('description') ? fmValue(get('description')) : '';
+  if (!name) problems.push('name is missing');
+  else {
+    if (name.length > 64) problems.push('name is longer than 64 characters');
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) problems.push('name "' + name + '" must be lowercase letters, digits and single hyphens, not starting or ending with a hyphen');
+    if (dirName && name !== dirName) problems.push('name "' + name + '" does not match its folder "' + dirName + '"');
+  }
+  if (!desc) problems.push('description is missing');
+  else if (desc.length > 1024) problems.push('description is ' + desc.length + ' characters (max 1024)');
+  const compat = get('compatibility');
+  if (compat && fmValue(compat).length > 500) problems.push('compatibility is longer than 500 characters');
+  const unknown = sk.blocks.map((b) => b.key).filter((k) => k && !COPILOT_SKILL_KEYS.includes(k));
+  if (unknown.length) problems.push('frontmatter keys Copilot does not read: ' + unknown.join(', '));
+  return problems;
+}
+
+// Claude Code paths in a skill body and the Copilot file that holds the same content.
+function copilotPaths(body, root) {
+  return body
+    .replace(/\.claude\/rules\/([A-Za-z0-9_.-]+?)\.md\b/g, (m, n) => (exists(path.join(root, '.claude', 'rules', n + '.md')) ? '.github/instructions/' + n + '.instructions.md' : m))
+    .replace(/\.claude\/skills\/([a-z0-9-]+)\//g, (m, n) => (ALL_SCAFFOLD_SKILLS.includes(n) ? '.github/skills/' + n + '/' : m))
+    .replace(/\.claude\/agents\/([A-Za-z0-9_-]+)\.md\b/g, (m, n) => (exists(path.join(root, '.github', 'agents', n + '.agent.md')) ? '.github/agents/' + n + '.agent.md' : m));
+}
+
+// The Copilot form of a SKILL.md: LF line endings, frontmatter on line 1 holding only keys Copilot reads,
+// the provenance marker as the first body line, and repo paths pointing at the .github/ copies.
+// A copy in .agents/skills keeps the .claude/ paths: Cursor, Antigravity and Codex share it, and .claude/ is always there.
+function copilotSkill(text, name, root, destDir) {
+  const sk = splitSkill(text);
+  const mark = MIRROR_MARK + 'skills/' + name + '/SKILL.md by agent-scaffold. Edit the source, then re-run: scaffold.js mirror -->\n';
+  const body = destDir === '.agents/skills' ? sk.body : copilotPaths(sk.body, root);
+  if (!sk.hasFrontmatter) return mark + body;
+  const kept = sk.blocks.filter((b) => !b.key || COPILOT_SKILL_KEYS.includes(b.key));
+  return '---\n' + kept.map((b) => b.lines.join('\n')).join('\n') + '\n---\n' + mark + body;
+}
+
+// Every file of each scaffold skill, sub-folders included, into <skills folder>/<name>/. SKILL.md is converted to the
+// Copilot form (copilotSkill); other files are copied as they are. Each result carries `problems` when the copy breaks the spec.
+function mirrorSkills(root, args) {
+  const skillsDir = path.join(root, '.claude', 'skills');
+  const results = [];
+  const dirs = Array.from(skillDirs(args.tools).keys());
+  if (!dirs.length) return results;
+  if (!exists(skillsDir)) return [{ target: '.claude/skills', action: 'missing', wroteTo: '' }];
+  for (const [name, base] of ALL_SCAFFOLD_SKILLS.reduce((a, n) => a.concat(dirs.map((b) => [n, b])), [])) {
+    const src = path.join(skillsDir, name);
+    if (!exists(path.join(src, 'SKILL.md'))) continue;
+    const destDir = base + '/' + name;
+    const destSkill = path.join(root, destDir, 'SKILL.md');
+    // Ours when it is missing or carries the marker; a hand-written skill of the same name is never overwritten.
+    const own = !exists(destSkill) || isOwnMirror(destSkill);
+    const files = walk(src, { maxDepth: 4, limit: 200, includeDot: true })
+      .map((f) => rel(src, f))
+      .filter((f) => !/\.generated\.[a-z]+$/i.test(f))
+      .sort();
+    for (const f of files) {
+      let content = fs.readFileSync(path.join(src, f), 'utf8');
+      if (f === 'SKILL.md') content = copilotSkill(content, name, root, base);
+      writeTarget(root, destDir + '/' + f, content, own ? Object.assign({}, args, { force: true }) : args, results);
+      if (f === 'SKILL.md') {
+        const problems = validateSkill(content, name);
+        if (problems.length) results[results.length - 1].problems = problems;
+      }
+    }
   }
   return results;
 }
@@ -720,8 +991,6 @@ function fill(templateName, root, args) {
 // Fast path: everything the script can do without analysis, in one call. Content files are written as filled drafts.
 function init(root, args) {
   const d = detect(root, args);
-  const wantClaude = args.tools === 'both' || args.tools === 'claude';
-  const wantCopilot = args.tools === 'both' || args.tools === 'copilot';
   const results = hooks(root, args).concat(agents(root, args), starters(root, args));
   const drafts = [
     ['tech-stack.md.tpl', '.claude/rules/tech-stack.md', true],
@@ -731,13 +1000,13 @@ function init(root, args) {
     ['frontend-skills.SKILL.md.tpl', '.claude/skills/frontend-skills/SKILL.md', d.skillModes.frontend === 'mirror'],
     ['backend-skills.SKILL.md.tpl', '.claude/skills/backend-skills/SKILL.md', d.skillModes.backend === 'mirror'],
     ['AGENTS.md.tpl', 'AGENTS.md', true],
-    ['CLAUDE.md.tpl', 'CLAUDE.md', wantClaude],
-    ['copilot-instructions.md.tpl', '.github/copilot-instructions.md', wantCopilot],
+    ['CLAUDE.md.tpl', 'CLAUDE.md', args.tools.includes('claude')],
+    ['copilot-instructions.md.tpl', '.github/copilot-instructions.md', args.tools.includes('copilot')],
   ];
   for (const row of drafts) {
     if (row[2]) writeTarget(root, row[1], fill(row[0], root, args), args, results);
   }
-  return wantCopilot && !args.dryRun ? results.concat(mirror(root, args)) : results;
+  return args.dryRun ? results : results.concat(mirror(root, args));
 }
 
 // Copy the bundled starter skill (every file, licence included) for each layer that has no code yet.
@@ -765,20 +1034,22 @@ function report(root, args) {
     const extra = exists(gen) ? '  <- merge pending: ' + rel(root, gen) : '';
     lines.push('- [' + mark + '] ' + t.path + ' (' + t.owner + ')' + extra);
   }
-  const settings = readJson(path.join(root, '.claude', 'settings.json'));
-  const hasGuard = !!(settings && settings.hooks && settings.hooks.PreToolUse && JSON.stringify(settings.hooks.PreToolUse).includes('guard.js'));
-  lines.push('', '- Claude PreToolUse guard wired: ' + (hasGuard ? 'yes' : 'no'));
-  const copilotHooks = readJson(path.join(root, '.github', 'hooks', 'agent-guard.json'));
-  lines.push('- Copilot preToolUse guard wired: ' + (copilotHooks && copilotHooks.hooks && copilotHooks.hooks.preToolUse ? 'yes' : 'no'));
+  const wired = installedTools(root);
+  lines.push('');
+  for (const id of TOOL_IDS) if (d.tools.includes(id) || wired.includes(id)) lines.push('- ' + TOOLS[id].label + ' guard wired: ' + (wired.includes(id) ? 'yes' : 'no'));
   lines.push('- Activity log dir: ' + (exists(path.join(root, 'docs', 'activity-log')) ? 'present' : 'missing'));
   lines.push('- Git remotes: ' + (d.git.remotes.length ? d.git.remotes.join(', ') : 'none (REPO_ALLOWLIST placeholder left for you to fill)'));
   return lines.join('\n');
 }
 
 function main() {
-  const args = parseArgs(process.argv.slice(2));
-  const cmd = args._[0];
   try {
+    const args = parseArgs(process.argv.slice(2));
+    const cmd = args._[0];
+    if (!args.tools) {
+      const found = /^(mirror|fill|report)$/.test(cmd) ? scaffoldedTools(resolveRoot(args._[cmd === 'fill' ? 2 : 1])) : [];
+      args.tools = found.length ? found : parseTools('both');
+    }
     if (cmd === 'detect') {
       process.stdout.write(JSON.stringify(detect(resolveRoot(args._[1]), args), null, 2) + '\n');
     } else if (cmd === 'hooks') {
@@ -795,10 +1066,24 @@ function main() {
       process.stdout.write(JSON.stringify(init(resolveRoot(args._[1]), args), null, 2) + '\n');
     } else if (cmd === 'starters') {
       process.stdout.write(JSON.stringify(starters(resolveRoot(args._[1]), args), null, 2) + '\n');
+    } else if (cmd === 'validate') {
+      // Every skill the other tools read (.github/skills, .agents/skills). .claude/skills may hold Claude-only keys, so it is not checked.
+      const root = resolveRoot(args._[1]);
+      const out = [];
+      for (const dir of ['.github/skills', '.agents/skills']) {
+        const base = path.join(root, dir);
+        if (!exists(base)) continue;
+        for (const n of fs.readdirSync(base).sort()) {
+          const f = path.join(base, n, 'SKILL.md');
+          if (exists(f)) out.push({ skill: dir + '/' + n + '/SKILL.md', problems: validateSkill(fs.readFileSync(f, 'utf8'), n) });
+        }
+      }
+      process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+      if (out.some((x) => x.problems.length)) process.exit(1);
     } else if (cmd === 'quality') {
       process.stdout.write(JSON.stringify(quality(resolveRoot(args._[1])), null, 2) + '\n');
     } else {
-      process.stderr.write('usage: scaffold.js <detect|init|hooks|agents|mirror|fill|report|quality|starters> ... (see file header)\n');
+      process.stderr.write('usage: scaffold.js <detect|init|hooks|agents|mirror|validate|fill|report|quality|starters> ... (see file header)\n');
       process.exit(1);
     }
   } catch (e) {
@@ -807,4 +1092,5 @@ function main() {
   }
 }
 
-main();
+if (require.main === module) main();
+module.exports = { TOOLS, installedTools, scaffoldedTools, validateSkill, copilotSkill, splitSkill };
