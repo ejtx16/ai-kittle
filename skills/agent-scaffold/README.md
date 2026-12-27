@@ -8,6 +8,7 @@ New to the terminal? Follow [Getting started](../../docs/getting-started.md) fir
 
 - **Project notes.** `AGENTS.md`, `CLAUDE.md` and short rule files tell the AI what the project is, which tools it uses and which rules to follow.
 - **A safety guard.** It blocks reading secrets, force pushes and wiping folders. It asks before deleting a file. Normal work runs as usual. [Full list](references/guard-rules.md).
+- **A decision log.** `docs/adr/decisions.md` holds one short bullet for every architectural decision. The AI adds to it as the app grows. [How it works](#the-decision-log).
 - **Helpers.** A code-checking skill, a helper for git conflicts, and a frontend or backend guide that matches your project:
   - **The project has code:** the guide copies how *your* code is organised.
   - **The project is new:** you get a starter guide, `frontend-design` (from Anthropic) or `backend-design`. Run the scaffold again later to replace the draft notes and get guides based on your own code.
@@ -55,6 +56,20 @@ All five read `AGENTS.md` (Claude Code through `CLAUDE.md`), get the git helper 
 **Why is there an `.agents/` folder?** Many AI tools look for skills in `.agents/skills/`, so one copy serves several tools. The skill format (`SKILL.md`) is an [open standard](https://agentskills.io); the folder name is a shared habit, not part of the standard. Claude Code reads `.claude/skills/` instead.
 
 **Edit the originals, not the copies.** Change the file under `.claude/`, then ask Claude Code or Copilot CLI to "re-run the agent-scaffold mirror step".
+
+## The decision log
+
+An ADR (architecture decision record) notes what was decided and why. Here each one is a single sentence:
+
+```text
+- 2026-12-27: Use PostgreSQL for app data because orders need transactions.
+- 2027-01-14: Use server-side sessions instead of JWT because logins must be revocable.
+```
+
+- **No `docs/` folder yet?** It is created.
+- **Already have `docs/`?** Everything in it stays as it is; only the ADR folder is added. If it already has one, such as `docs/adrs/` or `docs/decisions/`, the log goes in there.
+- **An existing log is never replaced,** not even with `--force`.
+- **The AI writes it because `AGENTS.md` and a reminder tell it to.** Nothing forces it, so if a decision is missing, say "log that decision".
 
 ## When it is done
 

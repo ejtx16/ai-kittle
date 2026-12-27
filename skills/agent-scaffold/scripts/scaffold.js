@@ -5,6 +5,7 @@
  *
  *   node scaffold.js detect  <repo> [--tools <list>] [--force]
  *   node scaffold.js hooks   <repo> [--tools ...] [--force] [--dry-run]
+ *   node scaffold.js adr     <repo> [--dry-run]   (docs/ and the decision log in it; an existing docs/ or ADR folder is kept)
  *   node scaffold.js agents  <repo> [--tools ...] [--force] [--dry-run]
  *   node scaffold.js mirror  <repo> [--tools ...] [--force] [--dry-run]   (.claude/rules and .claude/skills -> each tool's own folders)
  *   node scaffold.js fill    <template> <repo> [--vars KEY=value ...]
@@ -20,6 +21,7 @@
  * No-clobber rule: an existing target is never overwritten unless --force; the new
  * content is written beside it as <name>.generated.<ext>. The hook wiring files a tool reads from
  * one fixed path (settings.json, hooks.json) are the exception: they are merged, keeping the user's entries.
+ * The decision log is project history: once it exists it is never replaced, not even with --force.
  */
 'use strict';
 
@@ -530,6 +532,36 @@ function skillDirs(tools) {
   return dirs;
 }
 
+// The decision log, as a path in the repo. A docs/ that already has an ADR folder keeps it, under its own name.
+function adrLog(root) {
+  const entries = (dir) => {
+    try {
+      return fs.readdirSync(path.join(root, dir), { withFileTypes: true });
+    } catch (e) {
+      return [];
+    }
+  };
+  let dir = 'docs/adr';
+  for (const base of ['docs', 'docs/architecture']) {
+    const hit = entries(base).find((e) => e.isDirectory() && /^(adrs?|decisions|architect(ure|ural)-decisions)$/i.test(e.name));
+    if (hit) {
+      dir = base + '/' + hit.name;
+      break;
+    }
+  }
+  const log = entries(dir).find((e) => e.isFile() && /^decisions\.md$/i.test(e.name));
+  return dir + '/' + (log ? log.name : 'decisions.md');
+}
+
+// Create the decision log, and docs/ with it when the project has none. Nothing that exists is changed.
+function adr(root, args) {
+  const target = adrLog(root);
+  if (exists(path.join(root, target))) return [{ target, action: 'unchanged', wroteTo: target }];
+  const results = [];
+  writeTarget(root, target, fill('decisions.md.tpl', root, args), args, results);
+  return results;
+}
+
 function targetSpecs(root, tools, modes, force) {
   const wantClaude = tools.includes('claude');
   const wantCopilot = tools.includes('copilot');
@@ -572,6 +604,10 @@ function targetSpecs(root, tools, modes, force) {
     for (const [dir, ids] of skillDirs(tools)) add(dir + '/' + name + '/SKILL.md', ids.join(', '), true, '.claude/skills/' + name + '/SKILL.md');
   }
   for (const id of tools) add(TOOLS[id].agent, id);
+  const log = adrLog(root);
+  add(log, 'shared');
+  // Written by `adr` when missing; afterwards bullets are only added to it.
+  Object.assign(specs[specs.length - 1], { writeTo: log, appendOnly: true });
   return specs;
 }
 
@@ -783,6 +819,7 @@ function mechanicalVars(detected, overrides) {
     REPO_ALLOWLIST: d.repoAllowlist,
     REGISTRY_HOST: d.registryHost,
     DATE: d.date,
+    ADR_LOG: adrLog(d.root),
     DEFAULT_BRANCH: d.git.defaultBranch || 'main',
     TEST_CMD: d.testCommand || '(no test script found)',
     PACKAGE_MANAGER: pm,
@@ -991,7 +1028,7 @@ function fill(templateName, root, args) {
 // Fast path: everything the script can do without analysis, in one call. Content files are written as filled drafts.
 function init(root, args) {
   const d = detect(root, args);
-  const results = hooks(root, args).concat(agents(root, args), starters(root, args));
+  const results = hooks(root, args).concat(adr(root, args), agents(root, args), starters(root, args));
   const drafts = [
     ['tech-stack.md.tpl', '.claude/rules/tech-stack.md', true],
     ['design-notes.md.tpl', '.claude/rules/design-notes.md', true],
@@ -1054,6 +1091,8 @@ function main() {
       process.stdout.write(JSON.stringify(detect(resolveRoot(args._[1]), args), null, 2) + '\n');
     } else if (cmd === 'hooks') {
       process.stdout.write(JSON.stringify(hooks(resolveRoot(args._[1]), args), null, 2) + '\n');
+    } else if (cmd === 'adr') {
+      process.stdout.write(JSON.stringify(adr(resolveRoot(args._[1]), args), null, 2) + '\n');
     } else if (cmd === 'agents') {
       process.stdout.write(JSON.stringify(agents(resolveRoot(args._[1]), args), null, 2) + '\n');
     } else if (cmd === 'mirror') {
@@ -1083,7 +1122,7 @@ function main() {
     } else if (cmd === 'quality') {
       process.stdout.write(JSON.stringify(quality(resolveRoot(args._[1])), null, 2) + '\n');
     } else {
-      process.stderr.write('usage: scaffold.js <detect|init|hooks|agents|mirror|validate|fill|report|quality|starters> ... (see file header)\n');
+      process.stderr.write('usage: scaffold.js <detect|init|hooks|adr|agents|mirror|validate|fill|report|quality|starters> ... (see file header)\n');
       process.exit(1);
     }
   } catch (e) {
@@ -1093,4 +1132,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { TOOLS, installedTools, scaffoldedTools, validateSkill, copilotSkill, splitSkill };
+module.exports = { TOOLS, adrLog, installedTools, scaffoldedTools, validateSkill, copilotSkill, splitSkill };

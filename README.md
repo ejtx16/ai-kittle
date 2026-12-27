@@ -80,6 +80,7 @@ A skill is a task the AI can run for you. Type the command, or ask in your own w
 | Rules | `.claude/rules/` | Your tech stack, code patterns and business requirements |
 | Skills | `.claude/skills/` | How to write and check code the way this project does |
 | Guard | `.claude/hooks/guard.js` | Checks each action before it runs: allow, ask or block |
+| Decision log | `docs/adr/decisions.md` | One sentence for every architectural decision, added as the app grows. An existing `docs/` folder is kept |
 | Git helper | `git-reconciler` | A sub-agent that fixes merge conflicts |
 
 - **One source, many copies.** You edit the files under `.claude/`. The other tools get copies in the folders they read, and all of them run the same guard script. [See what each tool gets](skills/agent-scaffold/README.md#what-each-tool-gets).

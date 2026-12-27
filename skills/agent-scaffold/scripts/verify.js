@@ -14,7 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { TOOLS, installedTools, scaffoldedTools, validateSkill } = require('./scaffold.js');
+const { TOOLS, adrLog, installedTools, scaffoldedTools, validateSkill } = require('./scaffold.js');
 
 const SKILL_DIR = path.resolve(__dirname, '..');
 const ASSETS_HOOKS = path.join(SKILL_DIR, 'assets', 'hooks');
@@ -521,6 +521,64 @@ function testAllTools() {
   return { rows, fails };
 }
 
+// The decision log: created with docs/ in a new project, added to an existing docs/ without touching it, placed in the
+// ADR folder a project already has, and never replaced.
+function testDecisionLog() {
+  const rows = [];
+  let fails = 0;
+  const check = (ok, label) => {
+    if (!ok) fails++;
+    rows.push((ok ? 'PASS' : 'FAIL') + '  ' + label);
+  };
+  const go = (...args) => spawnSync(process.execPath, [path.join(__dirname, 'scaffold.js')].concat(args), { encoding: 'utf8', timeout: 30000 });
+  const tmps = [];
+  const project = (files) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-scaffold-adr-'));
+    tmps.push(tmp);
+    for (const f of Object.keys(files)) {
+      fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true });
+      fs.writeFileSync(path.join(tmp, f), files[f]);
+    }
+    return tmp;
+  };
+  const read = (root, f) => (fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f), 'utf8') : '');
+  try {
+    const empty = project({});
+    go('adr', empty, '--dry-run');
+    check(!fs.existsSync(path.join(empty, 'docs')), 'adr --dry-run writes nothing');
+    go('init', empty, '--tools', 'claude');
+    check(/## Decisions/.test(read(empty, 'docs/adr/decisions.md')), 'no docs/: docs/adr/decisions.md is created');
+    check(read(empty, 'AGENTS.md').includes('`docs/adr/decisions.md`'), 'AGENTS.md names the decision log');
+
+    const own = { 'docs/guide.md': 'my guide\n', 'docs/api/index.md': 'my api\n' };
+    const docs = project(own);
+    go('init', docs, '--tools', 'all');
+    check(Object.keys(own).every((f) => read(docs, f) === own[f]) && !!read(docs, 'docs/adr/decisions.md'), 'existing docs/: its files stay and the log is added');
+
+    for (const dir of ['docs/ADRs', 'docs/decisions', 'docs/architecture/decisions']) {
+      const old = project({ [dir + '/0001-db.md']: 'mine\n' });
+      go('init', old, '--tools', 'claude');
+      check(read(old, dir + '/0001-db.md') === 'mine\n' && !!read(old, dir + '/decisions.md') && !fs.existsSync(path.join(old, 'docs', 'adr', 'decisions.md')) && read(old, 'AGENTS.md').includes('`' + dir + '/decisions.md`'), 'existing ' + dir + '/: the log goes in there and AGENTS.md names it');
+    }
+
+    const bullet = '- 2026-01-02: Use SQLite because it is one file.\n';
+    fs.appendFileSync(path.join(docs, 'docs/adr/decisions.md'), bullet);
+    const before = read(docs, 'docs/adr/decisions.md');
+    go('init', docs, '--tools', 'all');
+    go('init', docs, '--tools', 'all', '--force');
+    check(read(docs, 'docs/adr/decisions.md') === before && fs.readdirSync(path.join(docs, 'docs/adr')).length === 1, 'a log with decisions survives a second run and --force');
+  } finally {
+    for (const t of tmps) {
+      try {
+        fs.rmSync(t, { recursive: true, force: true });
+      } catch (e) {
+        // Temp cleanup is best effort.
+      }
+    }
+  }
+  return { rows, fails };
+}
+
 // What each scaffolded tool needs in the repo, as [ok, label] rows.
 function toolRows(root, ids) {
   const out = [];
@@ -617,6 +675,7 @@ function testUpdateRefresh() {
     fs.writeFileSync(path.join(tmp, '.cursor', 'hooks.json'), JSON.stringify({ version: 1, hooks: { stop: [{ command: 'node mine.js' }], beforeShellExecution: [{ command: 'node .claude/hooks/guard.js' }] } }));
     fs.rmSync(path.join(tmp, '.codex', 'hooks.json'));
     fs.rmSync(path.join(hooks, 'package.json'));
+    fs.rmSync(path.join(tmp, 'docs', 'adr'), { recursive: true });
     fs.appendFileSync(path.join(tmp, '.agents', 'rules', 'tech-stack.md'), 'stale\n');
     const go = (extra) => {
       const r = spawnSync(process.execPath, [updater, 'refresh', tmp, '--no-cli'].concat(extra || []), { encoding: 'utf8', timeout: 60000 });
@@ -638,6 +697,7 @@ function testUpdateRefresh() {
     check(act(res, '.cursor/hooks.json') === 'merged' && cursor.includes('mine.js') && !/guard\.js"/.test(cursor), 'update refresh replaces the old Cursor wiring and keeps the user\'s hook');
     check(act(res, '.codex/hooks.json') === 'written' && act(res, '.claude/hooks/package.json') === 'written' && res.next.some((n) => n.includes('/hooks')), 'update refresh restores a lost Codex wiring and says to approve it');
     check(act(res, '.agents/rules/tech-stack.md') === 'overwritten' && res.tools.length === 5, 'update refresh renews the rule and skill copies of every tool');
+    check(act(dry, 'docs/adr/decisions.md') === 'written' && act(res, 'docs/adr/decisions.md') === 'written' && fs.existsSync(path.join(tmp, 'docs', 'adr', 'decisions.md')), 'update refresh adds a missing decision log');
     const again = go();
     const changed = again.actions.filter((a) => a.action !== 'unchanged' && a.file !== '.claude/hooks/activity-logger.js');
     check(changed.length === 0, 'second update refresh changes nothing' + (changed.length ? ' (' + changed.map((a) => a.file + ':' + a.action).join(', ') + ')' : ''));
@@ -847,6 +907,7 @@ function selfTest(only) {
     spec: testSkillSpec,
     parity: testSkillParity,
     tools: testAllTools,
+    adr: testDecisionLog,
     refresh: testUpdateRefresh,
     plugins: testUpdatePlugins,
     setup: testVerifySetup,
@@ -894,6 +955,8 @@ function repoTest(repo) {
       rows.push((pr.length ? 'FAIL' : 'PASS') + '  ' + dir + '/' + n + '/SKILL.md meets the Agent Skills spec' + (pr.length ? ' (' + pr.join('; ') + ')' : ''));
     }
   }
+  const log = adrLog(root);
+  rows.push(fs.existsSync(path.join(root, log)) ? 'PASS  decision log: ' + log : 'NOTE  no decision log yet; run: scaffold.js adr .');
   const parts = [{ rows, fails }];
   const guard = path.join(root, '.claude', 'hooks', 'guard.js');
   if (fs.existsSync(guard)) parts.push(testGuard(guard));

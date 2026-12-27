@@ -41,6 +41,7 @@ AI:     Done. Commit the changes so your team gets them.
 ## What a refresh changes
 
 - The guard scripts, the guard rules in `.claude/settings.json`, and the hook files and copies of every AI tool the project is set up for.
+- The decision log `docs/adr/decisions.md` is added when it is missing. An existing one is not touched.
 - Your own rules stay. If you changed a guard script yourself, it is kept, and the new one is saved beside it as `.generated`.
 - It never commits or pushes.
 

@@ -20,6 +20,7 @@ const REMINDER = [
   '- Git: no force push, reset --hard, clean -f, discarding all changes, branch -D, stash drop or --no-verify; the guard denies them. Do not push unless asked.',
   '- Deletes: build output (node_modules, dist, .next, lockfiles) is fine; other recursive deletes and important files (package.json, configs, .git, migrations, .env) are denied; single files need the user\'s OK.',
   '- Allowed without asking: package installs, project setup, creating and editing files without secrets.',
+  '- Architectural decision made (framework, database, auth, API style, structure, hosting, major dependency): add one dated one-sentence bullet to the decision log, docs/adr/decisions.md unless AGENTS.md names another.',
   '- Follow AGENTS.md rules. Run major changes by the user first. Log significant changes in the activity log.',
 ].join('\n');
 

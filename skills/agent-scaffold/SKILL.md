@@ -1,6 +1,6 @@
 ---
 name: agent-scaffold
-description: Scaffold the AI-agent setup of a repository for Claude Code, GitHub Copilot CLI, Cursor CLI, Antigravity CLI (agy) and OpenAI Codex CLI - AGENTS.md / CLAUDE.md / copilot-instructions.md, rule files, guard hooks (deny secret leaks, force push and destructive deletes, ask on single deletes, let setup and installs run), frontend/backend and code-quality skills, and a git-reconciler sub-agent. Use whenever the user wants to set up, bootstrap or regenerate agent config, rules, hooks, permissions, skills or sub-agents for a project, says "scaffold agents", "set up claude, copilot, cursor, agy or codex for this repo", "generate CLAUDE.md or AGENTS.md", "add guard hooks", "protect .env from the agent", "how do I stop the agent reading secrets or force-pushing", "make the agent ask before deleting", "mirror rules to copilot" or "add codex to this project" - even if they only mention one piece or only ask how.
+description: Scaffold the AI-agent setup of a repository for Claude Code, GitHub Copilot CLI, Cursor CLI, Antigravity CLI (agy) and OpenAI Codex CLI - AGENTS.md / CLAUDE.md / copilot-instructions.md, rule files, guard hooks (deny secret leaks, force push and destructive deletes, ask on single deletes, let setup and installs run), frontend/backend and code-quality skills, and a git-reconciler sub-agent, and an ADR decision log in docs/. Use whenever the user wants to set up, bootstrap or regenerate agent config, rules, hooks, permissions, skills or sub-agents for a project, says "scaffold agents", "set up claude, copilot, cursor, agy or codex for this repo", "generate CLAUDE.md or AGENTS.md", "add guard hooks", "protect .env from the agent", "how do I stop the agent reading secrets or force-pushing", "make the agent ask before deleting", "mirror rules to copilot", "log architecture decisions" or "add codex to this project" - even if they only mention one piece or only ask how.
 ---
 
 # agent-scaffold
@@ -37,7 +37,7 @@ It checks Node.js (18+, and on PATH because the hooks run `node`), npm, git and 
 node "$S/scaffold.js" detect . --tools <tools>
 ```
 
-The JSON gives `projectName`, `kind` (frontend | backend | fullstack | unknown), `skillModes` (per layer: `mirror`, `starter` or null), `layerSignals` (why each layer was detected: dependencies, manifests, source files, folder names), `packages[]`, `repoAllowlist`, `registryHost`, `defaultBranch`, `testCommand`, `quality` (`gates[]`, `tools[]`, `ci[]`), `envVarNames`, `docs[]`, `layers` (sample files per layer) and `targets[]` (`path`, `exists`, `writeTo`). Always write a file to its `writeTo` path; it already applies the no-overwrite rule. A target with `mirrorOf` is a copy for another tool (`.github/`, `.cursor/rules/`, `.agents/`): never write it by hand, the `mirror` step generates it from the `mirrorOf` source.
+The JSON gives `projectName`, `kind` (frontend | backend | fullstack | unknown), `skillModes` (per layer: `mirror`, `starter` or null), `layerSignals` (why each layer was detected: dependencies, manifests, source files, folder names), `packages[]`, `repoAllowlist`, `registryHost`, `defaultBranch`, `testCommand`, `quality` (`gates[]`, `tools[]`, `ci[]`), `envVarNames`, `docs[]`, `layers` (sample files per layer) and `targets[]` (`path`, `exists`, `writeTo`). A target with `appendOnly` (the decision log) is never rewritten. Always write a file to its `writeTo` path; it already applies the no-overwrite rule. A target with `mirrorOf` is a copy for another tool (`.github/`, `.cursor/rules/`, `.agents/`): never write it by hand, the `mirror` step generates it from the `mirrorOf` source.
 
 - `--dry-run`: print the `targets` table (path, exists, writeTo) and stop.
 - Layer skills follow the folder: frontend, backend or both, as `skillModes` says. Everything else (hooks, sub-agent, `AGENTS.md`, `CLAUDE.md`, rules, instructions) is the same for every folder.
@@ -52,18 +52,21 @@ Use it when the user passed `--fast`, or when `skillModes.newProject` is true (n
 node "$S/scaffold.js" init . --tools <tools>
 ```
 
-It installs the hooks and sub-agent, copies the starters (add `--layers` when the user picked one), writes every content file as a filled draft and mirrors rules and skills into the folders the other tools read. Drafts keep their `<!-- agent-scaffold: ... -->` comments. In the report, say the rule files and skills are drafts and that running the scaffold again without `--fast` completes them.
+It installs the hooks and sub-agent, creates the decision log, copies the starters (add `--layers` when the user picked one), writes every content file as a filled draft and mirrors rules and skills into the folders the other tools read. Drafts keep their `<!-- agent-scaffold: ... -->` comments. In the report, say the rule files and skills are drafts and that running the scaffold again without `--fast` completes them.
 
 A target marked `draft: true` in `targets` is one of those drafts: complete it in place at its `writeTo` path.
 
-## Step 2 - Hooks and sub-agent
+## Step 2 - Hooks, decision log and sub-agent
 
 ```bash
 node "$S/scaffold.js" hooks  . --tools <tools>
+node "$S/scaffold.js" adr    .
 node "$S/scaffold.js" agents . --tools <tools>
 ```
 
-`hooks` installs the three guard scripts in `.claude/hooks/` (with a small `package.json` so they also run in ES module projects), merges the deny/ask lists and hook wiring into `.claude/settings.json` (rules an older scaffold added that blocked setup are removed, the user's own rules stay), and wires the same guard for each other tool: `.github/hooks/agent-guard.json` (Copilot), `.cursor/hooks.json`, `.agents/hooks.json` (Antigravity), `.codex/hooks.json`. The last three are merged when the user has hooks of their own there. `agents` writes `git-reconciler` in each tool's format. Both print `{target, action, wroteTo}` lists; keep them for the report.
+`hooks` installs the three guard scripts in `.claude/hooks/` (with a small `package.json` so they also run in ES module projects), merges the deny/ask lists and hook wiring into `.claude/settings.json` (rules an older scaffold added that blocked setup are removed, the user's own rules stay), and wires the same guard for each other tool: `.github/hooks/agent-guard.json` (Copilot), `.cursor/hooks.json`, `.agents/hooks.json` (Antigravity), `.codex/hooks.json`. The last three are merged when the user has hooks of their own there. `agents` writes `git-reconciler` in each tool's format. All three print `{target, action, wroteTo}` lists; keep them for the report.
+
+`adr` creates `docs/adr/decisions.md`, and `docs/` when the project has none. An existing `docs/` stays as it is; an ADR folder already in it (such as `docs/adrs/` or `docs/decisions/`) is used under its own name, and an existing log is never replaced, even with `--force`. The log holds one bullet of one sentence per decision; the `AGENTS.md` section "Architecture decisions" tells every tool when to add one. During the scaffold add a bullet only for a decision the user made in this conversation; do not fill it with guesses from the code.
 
 ## Step 3 - Analyse
 
@@ -151,4 +154,4 @@ node "$S/scaffold.js" report .
 - Every snippet comes from a real file in this repo with its source path; never invent an API, gate, rule or limit.
 - Mark anything not backed by docs as "(inferred from code)"; list contradictions under Open questions.
 - ASCII only, no emojis, 2-space indentation.
-- Do not commit or push. Add nothing under `docs/` except the activity log directory the hook needs.
+- Do not commit or push. Add nothing under `docs/` except the activity log directory the hook needs and the decision log; never move, rename or edit the user's own files there.

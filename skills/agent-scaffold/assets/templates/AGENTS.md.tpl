@@ -33,8 +33,15 @@ Guidance for AI coding agents working in this repo. Canonical file: Copilot, Cur
 - Commit after significant changes, clear messages.
 - Keep commits focused, atomic.
 - No auto-push any branch.
-- Don't auto-commit activity logs and docs.
+- Don't auto-commit activity logs and docs. Exception: the decision log goes in the same commit as the change it records.
 - Access only these repositories: {{REPO_ALLOWLIST}}
+
+## Architecture decisions
+
+- Log: `{{ADR_LOG}}`. Read it before you propose or change architecture.
+- Right after an architectural decision is made, add one bullet at the end, one sentence: `- YYYY-MM-DD: Use <choice> for <purpose> because <reason>.`
+- Architectural means costly to reverse or affecting several modules: framework, database, auth, API style, folder structure, state management, hosting, a new major dependency. Not bug fixes, styling or small refactors.
+- Log only what was decided, never options still open or guesses. When a decision changes, add a new bullet that names the old one; never edit or delete old bullets.
 
 ## AI Restrictions
 
