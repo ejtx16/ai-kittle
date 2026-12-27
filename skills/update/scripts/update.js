@@ -300,6 +300,8 @@ function refresh(args) {
       actions.push({ file: TOOLS[id].wiring, action: s ? s.action.replace(/^dry-run:/, '') : 'failed', note: s ? s.note || '' : res.err });
     }
   }
+  // The decision log, for a project set up before the scaffold had one. An existing log is never changed.
+  for (const x of scaffold('adr', ids).rows) actions.push({ file: x.target, action: x.action.replace(/^dry-run:/, '') });
   // Copies of the rules and skills in the folders the other tools read.
   if (ids.some((id) => TOOLS[id].rules || TOOLS[id].skills)) {
     for (const x of scaffold('mirror', ids).rows) {

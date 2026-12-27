@@ -88,6 +88,7 @@ Both must pass. `check.js` takes about 20 seconds and prints only what is wrong;
 - the guard: about 150 allow, ask and deny cases, in the format of all five tools
 - the other hook scripts, and that all of them run in an ES module project
 - every template, and the Agent Skills spec on every skill
+- the decision log: `docs/` is created or kept, and an existing log is never replaced
 - a scaffold run for each tool, and the refresh step of the update skill
 - the computer check (`doctor.js`) and the manifests
 
